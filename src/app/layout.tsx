@@ -90,7 +90,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 addressCountry: 'IN',
               },
               areaServed: ['Noida', 'Greater Noida', 'Delhi NCR'],
-              priceRange: '₹349 - ₹1499',
+              priceRange: '₹349 - ₹14999',
               image: 'https://gharkamali.com/logo.png',
               sameAs: [
                 'https://www.instagram.com/gharkamali',

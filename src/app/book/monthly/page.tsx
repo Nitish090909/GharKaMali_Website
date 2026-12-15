@@ -4,13 +4,17 @@
 //   2. Visits & preferred weekday  (frequencies allowed for that quantity)
 //   3. Review & pay                (POST /monthly-plans/quote — the server is
 //                                   the pricing authority; we only display it)
+// Availability: once the service location is known every quote carries it, and
+// the server checks gardener capacity for each planned date. Busy dates offer
+// nearby alternatives (date_overrides) or another fully-open weekday; checkout
+// stays disabled until every date is available.
 // Checkout: POST /monthly-plans/subscribe (pending) → Razorpay → verify →
 // backend activates the subscription and auto-creates the visit bookings.
-import { useState, useEffect, useMemo, type CSSProperties } from 'react';
+import { useState, useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import toast from 'react-hot-toast';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import Navbar from '@/components/Navbar';
 import StateSelect from '@/components/StateSelect';
@@ -18,7 +22,7 @@ import Spinner from '@/components/Spinner';
 import WalletPayToggle from '@/components/WalletPayToggle';
 import { useAuth } from '@/store/auth';
 import { useLocation } from '@/store/location';
-import { getMonthlyOptions, quoteMonthlyPlan, subscribeMonthlyPlan, MonthlyOptions, MonthlyQuote } from '@/lib/api';
+import { getMonthlyOptions, quoteMonthlyPlan, subscribeMonthlyPlan, MonthlyOptions, MonthlyQuote, DateOverrides } from '@/lib/api';
 import { payWithRazorpay } from '@/lib/razorpay';
 import { v, firstError, sanitize } from '@/lib/validators';
 const AddressPicker = dynamic(() => import('@/components/AddressPicker'), { ssr: false });
@@ -34,6 +38,9 @@ const fmtDate = (iso: string) => {
   const d = new Date(`${iso}T00:00:00`);
   return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 };
+const dayDiff = (a: string, b: string) =>
+  Math.round((new Date(`${a}T00:00:00Z`).getTime() - new Date(`${b}T00:00:00Z`).getTime()) / 86400000);
+const ALT_WINDOW_DAYS = 3; // server: a replacement must sit within ±3 days of the planned date
 const isWeekendDate = (iso: string) => {
   const dow = new Date(`${iso}T00:00:00`).getDay();
   return dow === 0 || dow === 6;
@@ -90,6 +97,10 @@ export default function MonthlyBookPage() {
   const [addrFields, setAddrFields] = useState({ roomNo: '', building: '', area: '', city: '', state: 'Uttar Pradesh', pincode: '' });
   const [useWallet, setUseWallet] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Customer-picked replacements for busy planned dates: { planned: replacement }.
+  const [dateOverrides, setDateOverrides] = useState<DateOverrides>({});
+  const availabilityRef = useRef<HTMLDivElement>(null);
+  const qc = useQueryClient();
 
   useEffect(() => { if (globalZone && !zone) setZone(globalZone); }, [globalZone, zone]);
   useEffect(() => {
@@ -130,28 +141,83 @@ export default function MonthlyBookPage() {
 
   const selectionValid = !!tier && !!visits && weekdays.length === neededDays && !!startDate;
 
+  // Overrides are keyed by generated dates — a new schedule invalidates them.
+  const weekdayKeyForReset = weekdays.join(',');
+  useEffect(() => { setDateOverrides({}); }, [plants, visits, weekdayKeyForReset, startDate]);
+
+  // Location sent with every quote once known (pinned address or saved location).
+  const hasCoords = addr.lat !== 0 && addr.lng !== 0;
+  const location = useMemo(() => ({
+    ...(zone?.id ? { geofence_id: zone.id as number } : {}),
+    ...(hasCoords ? { service_latitude: addr.lat, service_longitude: addr.lng } : {}),
+  }), [zone?.id, hasCoords, addr.lat, addr.lng]);
+  const locationKey = `${zone?.id ?? ''}|${hasCoords ? `${addr.lat},${addr.lng}` : ''}`;
+  const overridesKey = JSON.stringify(dateOverrides);
+
   // ── Quote: the server computes dates, surcharge, GST and total ─────────────
   const weekdayKey = weekdays.join(',');
+  const quoteKey = ['monthly-quote', plants, visits, weekdayKey, startDate, coupon, locationKey, overridesKey];
   const { data: quote, isFetching: quoting, error: quoteError } = useQuery<MonthlyQuote>({
-    queryKey: ['monthly-quote', plants, visits, weekdayKey, startDate, coupon],
+    queryKey: quoteKey,
     queryFn: () => quoteMonthlyPlan({
       plants, visits, weekdays, start_date: startDate,
       ...(coupon ? { coupon_code: coupon } : {}),
+      ...location,
+      ...(Object.keys(dateOverrides).length ? { date_overrides: dateOverrides } : {}),
     }),
     enabled: selectionValid,
     staleTime: 30_000,
     retry: 1,
+    // Keep the last quote on screen while re-quoting after a date/weekday pick.
+    placeholderData: keepPreviousData,
   });
 
-  // A quote that fails WITH a coupon applied usually means the coupon just
-  // became invalid — drop it and re-quote clean instead of blocking checkout.
+  // A failed quote with picked replacement dates means one of them no longer
+  // fits — drop the picks and re-quote the plain schedule. Otherwise a quote
+  // that fails WITH a coupon usually means the coupon just became invalid —
+  // drop it and re-quote clean instead of blocking checkout.
   useEffect(() => {
-    if (quoteError && coupon) {
+    if (!quoteError) return;
+    if (Object.keys(dateOverrides).length) {
+      toast.error((quoteError as any)?.message || 'Those dates can’t be used — showing your regular schedule');
+      setDateOverrides({});
+    } else if (coupon) {
       toast.error((quoteError as any)?.message || 'Coupon could not be applied');
       setCoupon('');
       setCouponInput('');
     }
-  }, [quoteError, coupon]);
+  }, [quoteError, coupon]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const availability = quote?.availability;
+  const availabilityChecked = !!availability?.checked;
+  const allAvailable = availabilityChecked && !!availability?.all_available;
+  const availabilityByDate = useMemo(() => {
+    const m = new Map<string, NonNullable<NonNullable<MonthlyQuote['availability']>['dates']>[number]>();
+    (availability?.dates || []).forEach(d => m.set(d.date, d));
+    return m;
+  }, [availability]);
+
+  // Swap a shown (possibly already replaced) date for one of its alternatives.
+  // Overrides are always keyed by the ORIGINAL generated date.
+  const originalOf = (shown: string) =>
+    Object.keys(dateOverrides).find(k => dateOverrides[k] === shown) ?? shown;
+  const pickAlternative = (shown: string, alt: string) => {
+    const orig = originalOf(shown);
+    setDateOverrides(o => {
+      const next = { ...o };
+      if (alt === orig) delete next[orig]; else next[orig] = alt;
+      return next;
+    });
+  };
+  // Alternatives for a replaced date must still be within ±3 days of the original.
+  const usableAlternatives = (shown: string, alts: string[] = []) => {
+    const orig = originalOf(shown);
+    return alts.filter(a => Math.abs(dayDiff(a, orig)) <= ALT_WINDOW_DAYS);
+  };
+  const switchWeekday = (wd: string) => {
+    setDateOverrides({});
+    setWeekdays([wd]);
+  };
 
   const applyCoupon = async () => {
     const code = couponInput.trim().toUpperCase();
@@ -173,9 +239,14 @@ export default function MonthlyBookPage() {
   // ── Checkout: subscribe (pending) → Razorpay → backend activates ───────────
   const handlePay = async () => {
     if (!quote) return;
+    if (!allAvailable) {
+      if (!availabilityChecked) { toast.error('Pin your service location to check gardener availability'); setPickerOpen(true); }
+      else { toast.error('Pick an available date for each visit first'); availabilityRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      return;
+    }
     if (!isAuthenticated) {
       toast('Please log in to complete your booking', { icon: '🔐' });
-      router.push('/login?next=/book/monthly');
+      router.push('/login?redirect=/book/monthly');
       return;
     }
     if (addr.lat === 0 || addr.lng === 0) { toast.error('Please pin your service location first'); setPickerOpen(true); return; }
@@ -195,6 +266,7 @@ export default function MonthlyBookPage() {
       const res = await subscribeMonthlyPlan({
         plants, visits, weekdays, start_date: startDate,
         ...(coupon ? { coupon_code: coupon } : {}),
+        ...(Object.keys(dateOverrides).length ? { date_overrides: dateOverrides } : {}),
         geofence_id: zone?.id ?? null,
         service_address: fullAddress,
         service_latitude: addr.lat,
@@ -213,8 +285,18 @@ export default function MonthlyBookPage() {
         setSubmitting(false);
       }
     } catch (e: any) {
-      toast.error(e?.message || 'Could not set up your plan. Please try again.');
       setSubmitting(false);
+      // A planned date filled up since the quote: show the fresh availability
+      // (with alternatives) instead of a generic error.
+      if (e?.status === 409 && e?.data?.code === 'DATES_UNAVAILABLE') {
+        const fresh = e.data?.data?.quote as MonthlyQuote | undefined;
+        if (fresh) qc.setQueryData(quoteKey, fresh);
+        else qc.invalidateQueries({ queryKey: ['monthly-quote'] });
+        toast(e.message || 'Some dates just filled up — pick another date or weekday.', { icon: '📅' });
+        availabilityRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      toast.error(e?.message || 'Could not set up your plan. Please try again.');
     }
   };
 
@@ -387,21 +469,103 @@ export default function MonthlyBookPage() {
 
                     {quote && (
                       <>
-                        {/* Planned visit dates — straight from the server schedule */}
-                        <div style={{ marginBottom: 20 }}>
-                          <div style={{ color: 'var(--sage)', fontWeight: 800, fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 10 }}>
-                            Your {quote.visit_dates.length} planned visits
+                        {/* Planned visit dates — straight from the server schedule, each
+                            checked against gardener capacity at the service address */}
+                        <div ref={availabilityRef} style={{ marginBottom: 20, opacity: quoting ? 0.6 : 1, transition: 'opacity 0.2s' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+                            <div style={{ color: 'var(--sage)', fontWeight: 800, fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
+                              Your {quote.visit_dates.length} planned visits
+                            </div>
+                            {availabilityChecked && (
+                              <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '4px 10px', borderRadius: 99, background: allAvailable ? 'rgba(22,163,74,0.1)' : 'rgba(220,38,38,0.08)', color: allAvailable ? '#16a34a' : '#b91c1c' }}>
+                                {allAvailable ? '✓ Gardeners available on every date' : 'Some dates need a change'}
+                              </span>
+                            )}
                           </div>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                            {quote.visit_dates.map(d => {
-                              const we = isWeekendDate(d);
-                              return (
-                                <span key={d} style={{ padding: '7px 12px', borderRadius: 99, fontSize: '0.78rem', fontWeight: 700, background: we ? '#fff8e1' : 'var(--bg-elevated)', border: `1.5px solid ${we ? '#f5c842' : 'var(--border)'}`, color: we ? '#7a5c00' : 'var(--forest)' }}>
-                                  {fmtDate(d)}{we ? ' · weekend' : ''}
-                                </span>
-                              );
-                            })}
-                          </div>
+
+                          {!availabilityChecked ? (
+                            <>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                                {quote.visit_dates.map(d => {
+                                  const we = isWeekendDate(d);
+                                  return (
+                                    <span key={d} style={{ padding: '7px 12px', borderRadius: 99, fontSize: '0.78rem', fontWeight: 700, background: we ? '#fff8e1' : 'var(--bg-elevated)', border: `1.5px solid ${we ? '#f5c842' : 'var(--border)'}`, color: we ? '#7a5c00' : 'var(--forest)' }}>
+                                      {fmtDate(d)}{we ? ' · weekend' : ''}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', fontSize: '0.8rem', fontWeight: 700, color: 'var(--forest)', background: 'var(--bg-elevated)', border: '1px dashed var(--forest-mid)', borderRadius: 12, padding: '10px 14px' }}>
+                                <span>Pin your service location so we can check gardener availability on these dates.</span>
+                                <button type="button" onClick={() => setPickerOpen(true)} style={{ padding: '6px 12px', borderRadius: 10, border: '1.5px solid var(--forest)', background: '#fff', color: 'var(--forest)', fontWeight: 700, fontSize: '0.75rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                  <IcPin /> Pin location
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              {quote.visit_dates.map(d => {
+                                const we = isWeekendDate(d);
+                                const a = availabilityByDate.get(d);
+                                const ok = a ? a.available : true;
+                                const moved = originalOf(d) !== d;
+                                const alts = ok ? [] : usableAlternatives(d, a?.alternatives);
+                                return (
+                                  <div key={d} style={{ borderRadius: 14, padding: '10px 14px', background: ok ? '#fff' : 'rgba(220,38,38,0.04)', border: `1.5px solid ${ok ? 'var(--border)' : 'rgba(220,38,38,0.35)'}` }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                                      <span style={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 900, background: ok ? 'rgba(22,163,74,0.12)' : 'rgba(220,38,38,0.12)', color: ok ? '#16a34a' : '#b91c1c' }}>
+                                        {ok ? '✓' : '!'}
+                                      </span>
+                                      <span style={{ fontWeight: 800, fontSize: '0.86rem', color: 'var(--forest)' }}>{fmtDate(d)}</span>
+                                      {we && <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '2px 8px', borderRadius: 99, background: '#fff8e1', border: '1px solid #f5c842', color: '#7a5c00' }}>weekend</span>}
+                                      {moved && (
+                                        <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--sage)' }}>
+                                          moved from {fmtDate(originalOf(d))}
+                                          <button type="button" disabled={quoting} onClick={() => pickAlternative(d, originalOf(d))} style={{ marginLeft: 6, background: 'none', border: 'none', padding: 0, color: 'var(--forest-mid)', fontWeight: 800, fontSize: '0.7rem', cursor: quoting ? 'default' : 'pointer', textDecoration: 'underline' }}>undo</button>
+                                        </span>
+                                      )}
+                                      <span style={{ marginLeft: 'auto', fontSize: '0.72rem', fontWeight: 800, color: ok ? '#16a34a' : '#b91c1c' }}>{ok ? 'Available' : 'Unavailable'}</span>
+                                    </div>
+                                    {!ok && (
+                                      <div style={{ marginTop: 8, paddingLeft: 32 }}>
+                                        {a?.reason && <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#7f1d1d', marginBottom: alts.length ? 8 : 0 }}>{a.reason}</div>}
+                                        {alts.length > 0 ? (
+                                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                                            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--sage)' }}>Try instead:</span>
+                                            {alts.map(alt => (
+                                              <button key={alt} type="button" disabled={quoting} onClick={() => pickAlternative(d, alt)}
+                                                style={{ padding: '6px 12px', borderRadius: 99, border: '1.5px solid var(--forest)', background: '#fff', color: 'var(--forest)', fontWeight: 800, fontSize: '0.75rem', cursor: quoting ? 'default' : 'pointer' }}>
+                                                {fmtDate(alt)}{isWeekendDate(alt) ? ' · weekend' : ''}
+                                              </button>
+                                            ))}
+                                          </div>
+                                        ) : (
+                                          <div style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--sage)' }}>No nearby day is open — try another weekday{(availability?.other_weekdays?.length ?? 0) === 0 ? ' or start date' : ''}.</div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {availabilityChecked && !allAvailable && (availability?.other_weekdays?.length ?? 0) > 0 && (
+                            <div style={{ marginTop: 12, background: 'rgba(22,163,74,0.06)', border: '1px solid rgba(22,163,74,0.3)', borderRadius: 12, padding: '10px 14px' }}>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                                <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#166534' }}>Fully open on:</span>
+                                {availability!.other_weekdays!.map(wd => {
+                                  const label = WEEKDAYS.find(w => w.key === wd)?.label ?? wd;
+                                  return (
+                                    <button key={wd} type="button" disabled={quoting} onClick={() => switchWeekday(wd)} style={{ ...chip(false), padding: '6px 14px', fontSize: '0.78rem', cursor: quoting ? 'default' : 'pointer' }}>
+                                      {label}{isWeekendKey(wd) ? ' · weekend' : ''}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--sage)', marginTop: 6 }}>Switching your visit day re-plans every visit for that weekday.</div>
+                            </div>
+                          )}
                         </div>
 
                         {/* Price summary — every number comes from the server quote */}
@@ -491,12 +655,17 @@ export default function MonthlyBookPage() {
                         </div>
 
                         <WalletPayToggle checked={useWallet} onChange={setUseWallet} total={quote.total} />
-                        <button onClick={handlePay} disabled={submitting || quoting} className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '13px 20px', borderRadius: 10, fontSize: '0.9rem', boxShadow: 'var(--sh-sm)', color: '#fff', fontWeight: 600, marginTop: 12 }}>
+                        <button onClick={handlePay} disabled={submitting || quoting || !allAvailable} className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '13px 20px', borderRadius: 10, fontSize: '0.9rem', boxShadow: 'var(--sh-sm)', color: '#fff', fontWeight: 600, marginTop: 12 }}>
                           {submitting
                             ? <><Spinner size={16} color="#fff" /> Initiating Payment…</>
+                            : !availabilityChecked ? 'Pin your location to check availability'
+                            : !allAvailable ? 'Pick available dates to continue'
                             : isAuthenticated ? `Subscribe · ₹${inr(quote.total)}/mo` : `Log In & Subscribe · ₹${inr(quote.total)}/mo`}
                         </button>
-                        <p style={{ textAlign: 'center', marginTop: 16, fontSize: '0.8rem', color: 'var(--sage)', fontWeight: 700 }}>100% Secure Checkout Guarantee</p>
+                        <p style={{ textAlign: 'center', marginTop: 12, fontSize: '0.76rem', color: 'var(--sage)', fontWeight: 600, lineHeight: 1.5 }}>
+                          Renews every month from your wallet — UPI or card autopay can cover it if the wallet runs short. Turn auto-renew off any time.
+                        </p>
+                        <p style={{ textAlign: 'center', marginTop: 10, fontSize: '0.8rem', color: 'var(--sage)', fontWeight: 700 }}>100% Secure Checkout Guarantee</p>
                       </>
                     )}
                   </motion.div>

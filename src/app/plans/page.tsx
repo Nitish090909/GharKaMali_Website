@@ -7,52 +7,84 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { getPlans, getFaqs } from '@/lib/api';
 import { planSlug } from '@/lib/slug';
-import { cleanPlanDescription, planCoverageText, getPlanPrice, priceSuffix } from '@/lib/planHelpers';
+import { cleanPlanDescription, planCoverageText, getPlanPrice, priceSuffix, pricePrefix, planHref, planButtonText } from '@/lib/planHelpers';
 import SmoothScrollProvider from '@/components/SmoothScrollProvider';
 import { useLocation } from '@/store/location';
 
 const IcArrow = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>;
-const IcCheck = () => <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" strokeWidth="3.5"><polyline points="20 6 9 17 4 12"/></svg>;
-const IcX = () => <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--err)" strokeWidth="3.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>;
 const IcShield = () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>;
 const IcChevronLeft = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>;
 const IcChevronRight = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>;
 
-// Qualitative feature rows (checkmarks). These describe tiers in increasing order
-// of richness, so they're derived per-column from the plan's position rather than
-// keyed to specific plan names (plan names/count can change).
-//   minTier: 0-based index of the first column where the feature is included.
-const COMPARE_FEATURES = [
-  { label: 'Certified & verified plant expert', minTier: 0 },
-  { label: 'Before & after photo proof', minTier: 0 },
-  { label: 'Live GPS tracking', minTier: 0 },
-  { label: 'Plant health report', minTier: 1 },
-  { label: 'Priority scheduling', minTier: 2 },
-  { label: 'Dedicated plant expert', minTier: 2 },
-  { label: 'Free fertilizer application', minTier: 1 },
-  { label: '24/7 WhatsApp support', minTier: 2 },
-];
-
-// Numeric rows whose values come straight from the real plan data (source of
-// truth), so they can never drift from what the plans actually offer.
-const COMPARE_NUMERIC = [
-  { label: 'Visits per month', value: (p: any) => (p?.visits_per_month ? String(p.visits_per_month) : '—') },
-  { label: 'Max plants covered', value: (p: any) => (p?.max_plants ? String(p.max_plants) : 'Unlimited') },
-];
-
 const DEFAULT_FAQS = [
-  { q: 'Can I change or cancel my plan anytime?', a: 'Yes. You can pause or cancel your subscription at any time with no questions asked. There are no lock-in periods or cancellation fees.' },
+  { q: 'How is the monthly plan priced?', a: 'You build it yourself: choose how many plants you have, how many visits you want each month and your preferred visit day. The price is worked out for your exact choices — from ₹1,199/month (GST extra). Visits that fall on a Saturday or Sunday carry a small weekend charge.' },
+  { q: 'Will a gardener be available on my chosen days?', a: 'Yes — we check gardener availability for every planned visit before you pay. If a date is fully booked, we suggest nearby open days or another weekday that is fully open.' },
+  { q: 'How does the monthly plan renew?', a: 'It renews every month from your GharKaMali wallet. We remind you a few days before if your balance is short, and you can turn on UPI or card autopay as a backup. You can switch auto-renew off any time.' },
   { q: 'Are your plant experts background-verified?', a: 'Absolutely. Every plant expert goes through a thorough background check, skill assessment, and training program before being assigned to customers.' },
   { q: "What if I'm not satisfied with the visit?", a: "We offer a 100% satisfaction guarantee. If you're not happy, we'll send a replacement plant expert free of charge within 24 hours." },
   { q: 'How does the live tracking work?', a: "Once your plant expert starts their journey, you'll get a live map link showing their real-time location. You'll also receive WhatsApp updates at every milestone." },
-  { q: 'Can I request the same plant expert every visit?', a: 'Yes, on our Premium plan you get a dedicated plant expert who learns your garden over time. Standard and Basic plans try to maintain consistency but cannot guarantee the same plant expert.' },
 ];
 
-function CheckCell({ val }: { val: boolean | string }) {
-  if (typeof val === 'string') return <span style={{ fontWeight: 800, color: 'var(--forest)', fontSize: '0.9rem' }}>{val}</span>;
-  return val
-    ? <div style={{ width: 26, height: 26, borderRadius: '50%', background: 'rgba(22, 163, 74, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}><IcCheck/></div>
-    : <div style={{ width: 26, height: 26, borderRadius: '50%', background: 'rgba(220, 38, 38, 0.1)', border: '1px solid rgba(220, 38, 38, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}><IcX/></div>;
+// Featured (dark) styling goes to the monthly card.
+const isFeaturedPlan = (plan: any) => plan?.plan_type === 'subscription' || !!plan?.is_best_value;
+
+// One plan card. size 'lg' = desktop, 'sm' = mobile swipe row.
+function PlanCard({ plan, zone, size, badge }: { plan: any; zone: any; size: 'sm' | 'lg'; badge?: string | null }) {
+  const isDark = isFeaturedPlan(plan);
+  const lg = size === 'lg';
+  const coverage = planCoverageText(plan);
+  const prefix = pricePrefix(plan);
+  const features: string[] = (Array.isArray(plan.features) ? plan.features : []).slice(0, lg ? 6 : 5);
+  return (
+    <div className={lg ? `p-card ${isDark ? 'dark' : ''}` : undefined} style={{
+      background: isDark ? 'var(--forest)' : '#fff',
+      borderRadius: lg ? 40 : 28,
+      border: lg ? (badge ? '2.5px solid var(--gold)' : '1px solid var(--border)') : `1.5px solid ${isDark ? 'transparent' : 'var(--border-gold)'}`,
+      padding: lg ? '52px 40px' : '32px 24px',
+      minHeight: lg ? 620 : undefined,
+      width: '100%', boxSizing: 'border-box',
+      display: 'flex', flexDirection: 'column',
+      boxShadow: lg ? (badge ? '0 60px 120px rgba(3,65,26,0.3), 0 0 45px rgba(201,168,76,0.2)' : 'var(--sh-sm)') : (isDark ? 'var(--sh-xl)' : 'var(--sh-md)'),
+      transition: 'border 0.4s var(--ease)',
+      position: 'relative', overflow: 'visible', height: '100%',
+    }}>
+      {badge && (
+        <div style={{ position: 'absolute', top: lg ? 16 : 14, right: lg ? 32 : 20, background: 'var(--gold)', color: 'var(--forest)', padding: lg ? '7px 20px' : '4px 14px', borderRadius: 99, fontSize: lg ? '0.68rem' : '0.62rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', zIndex: 20 }}>
+          {badge}
+        </div>
+      )}
+      <div style={{ fontSize: lg ? '0.75rem' : '0.68rem', fontWeight: 600, color: isDark ? 'rgba(255,255,255,0.6)' : 'var(--sage)', textTransform: 'uppercase', letterSpacing: lg ? '0.18em' : '0.16em', marginBottom: lg ? 14 : 10 }}>
+        {plan.plan_type === 'subscription' ? 'Monthly' : plan.plan_type === 'ondemand' ? 'One-time' : plan.plan_type}
+      </div>
+      <h3 style={{ fontSize: lg ? '2.2rem' : '1.8rem', fontWeight: 700, color: isDark ? '#fff' : 'var(--forest)', marginBottom: lg ? 16 : 10, letterSpacing: lg ? '-0.03em' : '-0.02em', lineHeight: 1.05 }}>{plan.name}</h3>
+      <p style={{ color: isDark ? 'rgba(255,255,255,0.7)' : 'var(--text-2)', fontSize: lg ? '1rem' : '0.9rem', marginBottom: coverage ? (lg ? 14 : 12) : (lg ? 32 : 24), lineHeight: 1.7, flexShrink: 0 }}>
+        {plan.tagline || cleanPlanDescription(plan.description) || 'Professional botanical care for your space.'}
+      </p>
+      {plan.plan_type === 'subscription' && coverage && (
+        <div style={{ fontSize: lg ? '0.9rem' : '0.82rem', fontWeight: 800, color: isDark ? 'var(--gold)' : 'var(--forest)', marginBottom: lg ? 32 : 24 }}>🌿 {coverage}</div>
+      )}
+      <div style={{ marginBottom: 28, maxWidth: '100%', overflow: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap', maxWidth: '100%' }}>
+          {prefix && <span style={{ fontSize: lg ? '1.05rem' : '0.95rem', fontWeight: 700, color: isDark ? 'rgba(255,255,255,0.75)' : 'var(--sage)', flexShrink: 0 }}>{prefix.trim()}</span>}
+          <span style={{ fontSize: lg ? 'clamp(1.8rem, 4vw, 3rem)' : 'clamp(1.6rem, 7vw, 2.4rem)', fontWeight: 700, color: isDark ? 'var(--gold)' : 'var(--forest)', fontFamily: lg ? 'var(--font-display)' : undefined, lineHeight: 0.95, wordBreak: 'break-word' }}>
+            ₹{getPlanPrice(plan, zone)}
+          </span>
+          <span style={{ fontSize: lg ? 'clamp(0.95rem, 1.6vw, 1.15rem)' : 'clamp(0.85rem, 2.5vw, 1rem)', color: isDark ? 'rgba(255,255,255,0.45)' : 'var(--sage)', fontWeight: 700, flexShrink: 0 }}>{priceSuffix(plan)}</span>
+        </div>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: lg ? 12 : 10, marginBottom: 28 }}>
+        {features.map((f: string, idx: number) => (
+          <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: lg ? 14 : 10, fontSize: lg ? '0.92rem' : '0.85rem', color: isDark ? 'rgba(255,255,255,0.8)' : 'var(--forest)', fontWeight: lg ? 700 : 600, lineHeight: 1.45 }}>
+            <span style={{ color: isDark ? 'var(--gold)' : 'var(--forest)', opacity: 0.8, flexShrink: 0, marginTop: 2 }}><svg width={lg ? 16 : 14} height={lg ? 16 : 14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={lg ? 4 : 3.5}><polyline points="20 6 9 17 4 12"/></svg></span>
+            {f}
+          </div>
+        ))}
+      </div>
+      <Link href={planHref(plan, planSlug(plan))} className={`btn ${isDark ? 'btn-gold' : 'btn-forest'}`} style={{ width: '100%', justifyContent: 'center', padding: lg ? '20px' : '16px', fontSize: lg ? '1rem' : '0.9rem', fontWeight: lg ? 600 : 800, borderRadius: lg ? 24 : 18, marginTop: 'auto' }}>
+        {planButtonText(plan)}
+      </Link>
+    </div>
+  );
 }
 
 function PlanCarousel({ items }: { items: any[] }) {
@@ -63,7 +95,6 @@ function PlanCarousel({ items }: { items: any[] }) {
   const copies = 7;
   const mid = items.length * Math.floor(copies / 2);
   const [activeIdx, setActiveIdx] = useState(mid);
-  const [isJumping, setIsJumping] = useState(false);
 
   useEffect(() => {
     const check = () => setIsMobile(window.innerWidth < 768);
@@ -83,45 +114,36 @@ function PlanCarousel({ items }: { items: any[] }) {
   if (isMobile) {
     return (
       <div style={{ margin: '0 -20px', padding: '20px 0 32px' }}>
-        <div style={{ display: 'flex', overflowX: 'auto', gap: 16, padding: '8px 20px 16px', scrollSnapType: 'x mandatory', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none' }}>
-          {items.map((plan: any, i: number) => {
-            const isDark = plan.name?.toLowerCase().includes('standard');
-            return (
-              <div key={plan.id || i} style={{ flexShrink: 0, width: 'calc(100vw - 60px)', maxWidth: 360, scrollSnapAlign: 'center', background: isDark ? 'var(--forest)' : '#fff', borderRadius: 28, border: `1.5px solid ${isDark ? 'transparent' : 'var(--border-gold)'}`, padding: '32px 24px', boxShadow: isDark ? 'var(--sh-xl)' : 'var(--sh-md)', position: 'relative' }}>
-                {isDark && <div style={{ position: 'absolute', top: 14, right: 20, background: 'var(--gold)', color: 'var(--forest)', padding: '4px 14px', borderRadius: 99, fontSize: '0.62rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em' }}>FEATURED</div>}
-                <div style={{ fontSize: '0.68rem', fontWeight: 600, color: isDark ? 'rgba(255,255,255,0.55)' : 'var(--sage)', textTransform: 'uppercase', letterSpacing: '0.16em', marginBottom: 10 }}>{plan.plan_type}</div>
-                <h3 style={{ fontSize: '1.8rem', fontWeight: 700, color: isDark ? '#fff' : 'var(--forest)', marginBottom: 10, letterSpacing: '-0.02em' }}>{plan.name}</h3>
-                <p style={{ color: isDark ? 'rgba(255,255,255,0.65)' : 'var(--text-2)', fontSize: '0.9rem', marginBottom: planCoverageText(plan) ? 12 : 24, lineHeight: 1.7 }}>{cleanPlanDescription(plan.description) || 'Professional botanical care for your space.'}</p>
-                {plan.plan_type === 'subscription' && planCoverageText(plan) && (
-                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: isDark ? 'var(--gold)' : 'var(--forest)', marginBottom: 24 }}>🌿 {planCoverageText(plan)}</div>
-                )}
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, marginBottom: 28, flexWrap: 'wrap', maxWidth: '100%', overflow: 'hidden' }}>
-                  <span style={{ fontSize: 'clamp(1.6rem, 7vw, 2.4rem)', fontWeight: 700, color: isDark ? 'var(--gold)' : 'var(--forest)', lineHeight: 0.95, wordBreak: 'break-word' }}>
-                    ₹{getPlanPrice(plan, zone)}
-                  </span>
-                  <span style={{ fontSize: 'clamp(0.85rem, 2.5vw, 1rem)', color: isDark ? 'rgba(255,255,255,0.35)' : 'var(--sage)', fontWeight: 700, flexShrink: 0 }}>{priceSuffix(plan)}</span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 28 }}>
-                  {(Array.isArray(plan.features) ? plan.features : []).slice(0, 4).map((f: string, idx: number) => (
-                    <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.85rem', color: isDark ? 'rgba(255,255,255,0.8)' : 'var(--forest)', fontWeight: 600 }}>
-                      <span style={{ color: isDark ? 'var(--gold)' : 'var(--forest)', opacity: 0.8 }}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5"><polyline points="20 6 9 17 4 12"/></svg></span>
-                      {f}
-                    </div>
-                  ))}
-                </div>
-                <Link href={plan.plan_type === 'subscription' ? '/book/monthly' : `/book/${planSlug(plan)}`} className={`btn ${isDark ? 'btn-gold' : 'btn-forest'}`} style={{ width: '100%', justifyContent: 'center', padding: '16px', fontSize: '0.9rem', fontWeight: 800, borderRadius: 18 }}>
-                  {plan.plan_type === 'subscription' ? 'Subscribe Now' : 'Book Now'}
-                </Link>
-              </div>
-            );
-          })}
+        <div style={{ display: 'flex', overflowX: 'auto', gap: 16, padding: '8px 20px 16px', scrollSnapType: 'x mandatory', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', justifyContent: items.length === 1 ? 'center' : undefined }}>
+          {items.map((plan: any, i: number) => (
+            <div key={plan.id || i} style={{ flexShrink: 0, width: 'calc(100vw - 60px)', maxWidth: 360, scrollSnapAlign: 'center' }}>
+              <PlanCard plan={plan} zone={zone} size="sm" badge={isFeaturedPlan(plan) ? 'FEATURED' : null} />
+            </div>
+          ))}
         </div>
-        <p style={{ textAlign: 'center', fontSize: '0.72rem', color: 'var(--text-faint)', fontWeight: 600, letterSpacing: '0.08em', marginTop: 4, textTransform: 'uppercase' }}>← Swipe to explore →</p>
+        {items.length > 1 && (
+          <p style={{ textAlign: 'center', fontSize: '0.72rem', color: 'var(--text-faint)', fontWeight: 600, letterSpacing: '0.08em', marginTop: 4, textTransform: 'uppercase' }}>← Swipe to explore →</p>
+        )}
       </div>
     );
   }
 
-  // ── Desktop: original 3D carousel, bounded (no loop) ──
+  // ── Desktop, few plans (One-Time + Monthly): side-by-side cards ──
+  if (items.length <= 3) {
+    return (
+      <section style={{ padding: '100px 0 60px', position: 'relative' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32, justifyContent: 'center', alignItems: 'stretch' }}>
+          {items.map((plan: any, i: number) => (
+            <div key={plan.id || i} style={{ width: 380, maxWidth: '100%', display: 'flex' }}>
+              <PlanCard plan={plan} zone={zone} size="lg" badge={isFeaturedPlan(plan) ? 'FEATURED PLAN' : null} />
+            </div>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  // ── Desktop, many plans: 3D carousel, bounded (no loop) ──
   const multiItems = Array(copies).fill(items).flat();
   const cardWidth = 360;
   const gap = 32;
@@ -150,12 +172,11 @@ function PlanCarousel({ items }: { items: any[] }) {
       <div style={{ display: 'flex', justifyContent: 'center', position: 'relative', minHeight: 660, alignItems: 'center' }}>
         <motion.div
           animate={{ x: -(activeIdx * step) }}
-          transition={isJumping ? { duration: 0 } : { type: 'spring', stiffness: 220, damping: 30, mass: 1 }}
+          transition={{ type: 'spring', stiffness: 220, damping: 30, mass: 1 }}
           style={{ display: 'flex', gap: gap, alignItems: 'center', position: 'absolute', left: `calc(50% - ${cardWidth/2}px)` }}
         >
           {multiItems.map((plan, i) => {
             const isCenter = i === activeIdx;
-            const isDark = plan.name?.toLowerCase().includes('standard');
             const cardReal = i - mid;
             const inBounds = cardReal >= 0 && cardReal <= items.length - 1;
             return (
@@ -176,63 +197,12 @@ function PlanCarousel({ items }: { items: any[] }) {
                   setActiveIdx(i);
                 }}
               >
-                <div className={`p-card ${isDark ? 'dark' : ''}`} style={{
-                  background: isDark ? 'var(--forest)' : '#fff',
-                  borderRadius: 40,
-                  border: isCenter ? '2.5px solid var(--gold)' : '1px solid var(--border)',
-                  padding: '52px 40px',
-                  minHeight: 620,
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  display: 'flex', flexDirection: 'column',
-                  boxShadow: isCenter ? '0 60px 120px rgba(3,65,26,0.3), 0 0 45px rgba(201,168,76,0.2)' : 'var(--sh-sm)',
-                  transition: 'border 0.4s var(--ease)',
-                  position: 'relative', overflow: 'visible'
-                }}>
-                  {isCenter && (
-                    <div style={{ position: 'absolute', top: 16, right: 32, background: 'var(--gold)', color: 'var(--forest)', padding: '7px 20px', borderRadius: 99, fontSize: '0.68rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', zIndex: 20 }}>
-                      FEATURED PLAN
-                    </div>
-                  )}
-                  <div style={{ fontSize: '0.75rem', fontWeight: 600, color: isDark ? 'rgba(255,255,255,0.6)' : 'var(--sage)', textTransform: 'uppercase', letterSpacing: '0.18em', marginBottom: 14 }}>{plan.plan_type}</div>
-                  <h3 style={{ fontSize: '2.2rem', fontWeight: 700, color: isDark ? '#fff' : 'var(--forest)', marginBottom: 16, letterSpacing: '-0.03em', lineHeight: 1.05 }}>{plan.name}</h3>
-                  <p style={{ color: isDark ? 'rgba(255,255,255,0.7)' : 'var(--text-2)', fontSize: '1rem', marginBottom: planCoverageText(plan) ? 14 : 40, lineHeight: 1.7, flexShrink: 0 }}>{cleanPlanDescription(plan.description) || 'Premium botanical luxury for your flourishing space.'}</p>
-                  {plan.plan_type === 'subscription' && planCoverageText(plan) && (
-                    <div style={{ fontSize: '0.9rem', fontWeight: 800, color: isDark ? 'var(--gold)' : 'var(--forest)', marginBottom: 40 }}>🌿 {planCoverageText(plan)}</div>
-                  )}
-                  <div style={{ marginBottom: 28, maxWidth: '100%', overflow: 'hidden' }}>
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap', maxWidth: '100%' }}>
-                      <span style={{ fontSize: 'clamp(1.8rem, 4vw, 3rem)', fontWeight: 700, color: isDark ? 'var(--gold)' : 'var(--forest)', fontFamily: 'var(--font-display)', lineHeight: 0.95, wordBreak: 'break-word' }}>
-                        ₹{getPlanPrice(plan, zone)}
-                      </span>
-                      <span style={{ fontSize: 'clamp(0.95rem, 1.6vw, 1.15rem)', color: isDark ? 'rgba(255,255,255,0.4)' : 'var(--sage)', fontWeight: 700, flexShrink: 0 }}>{priceSuffix(plan)}</span>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 28 }}>
-                    {(Array.isArray(plan.features) ? plan.features : []).slice(0, 5).map((f: string, idx: number) => (
-                      <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: '0.92rem', color: isDark ? 'rgba(255,255,255,0.8)' : 'var(--forest)', fontWeight: 700 }}>
-                        <span style={{ color: isDark ? 'var(--gold)' : 'var(--forest)', opacity: 0.75 }}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4"><polyline points="20 6 9 17 4 12"/></svg></span>
-                        {f}
-                      </div>
-                    ))}
-                  </div>
-                  <Link href={plan.plan_type === 'subscription' ? '/book/monthly' : `/book/${planSlug(plan)}`} className={`btn ${isDark ? 'btn-gold' : 'btn-forest'}`} style={{ width: '100%', justifyContent: 'center', padding: '20px', fontSize: '1rem', fontWeight: 600, borderRadius: 24, marginTop: 'auto' }}>
-                    {plan.plan_type === 'subscription' ? 'Subscribe Now' : 'Book Now'}
-                  </Link>
-                </div>
+                <PlanCard plan={plan} zone={zone} size="lg" badge={isCenter ? 'FEATURED PLAN' : null} />
               </motion.div>
             );
           })}
         </motion.div>
       </div>
-
-      <style jsx>{`
-        .p-nav-btn { width: 64px; height: 64px; border-radius: 50%; border: 1px solid var(--border-strong); background: #fff; color: var(--forest); cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: var(--sh-lg); transition: background 0.25s, color 0.25s, box-shadow 0.25s; }
-        .p-nav-prev { transform: translateX(-10px) rotate(180deg); }
-        .p-nav-next { transform: translateX(10px); }
-        .p-nav-btn:hover:not(:disabled) { background: var(--forest); color: #fff; box-shadow: var(--sh-xl); }
-        .p-card { transform-style: preserve-3d; }
-      `}</style>
     </section>
   );
 }
@@ -246,20 +216,10 @@ export default function PlansPage() {
   const FAQS = dynamicFaqs.length > 0 ? dynamicFaqs.map((f: any) => ({ q: f.question, a: f.answer })) : DEFAULT_FAQS;
 
   const plans: any[] = (plansRaw as any[]) ?? [];
-  const subPlans = plans.filter((p:any) => p.plan_type === 'subscription');
-  // Comparison table shows the monthly subscription tiers only — exclude One-Time
-  // (ondemand) and the Annual variants (duration ~365 days / "-annual" slug).
-  const isAnnual = (p:any) =>
-    Number(p?.duration_days) >= 360 ||
-    /-annual$/i.test(p?.slug || '') ||
-    /\(annual\)/i.test(p?.name || '');
-  const comparePlans = subPlans.filter((p:any) => !isAnnual(p));
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const tableRef1 = useRef<HTMLDivElement>(null);
-  const tableRef2 = useRef<HTMLDivElement>(null);
 
-  const [colIdx1, setColIdx1] = useState(0); // For first table
-  const [colIdx2, setColIdx2] = useState(0); // For second table
+  const [colIdx1, setColIdx1] = useState(0); // Professional vs normal table (mobile column)
   const [isMobileView, setIsMobileView] = useState(false);
 
   useEffect(() => {
@@ -350,7 +310,7 @@ export default function PlansPage() {
               margin:'0 auto 24px', lineHeight:1.7, fontWeight:500,
             }}>
               Certified plant experts, fair and transparent pricing, and a satisfaction promise.
-              Pick a plan that fits your green space — <strong style={{ color:'var(--forest)' }}>change or cancel anytime</strong>.
+              Book a one-time visit, or build a monthly plan around your plants and visit days — <strong style={{ color:'var(--forest)' }}>change or cancel anytime</strong>.
             </p>
 
             {/* Trust strip — gives the eye somewhere to land */}
@@ -442,57 +402,6 @@ export default function PlansPage() {
           </div>
         </div>
 
-          {/* Comparison table */}
-          {comparePlans.length >= 2 && (
-            <div style={{ marginTop: 100 }}>
-              <div style={{ textAlign:'center', marginBottom:52 }}>
-                <span className="overline">Feature Breakdown</span>
-                <h2 className="display-2" style={{ color: 'var(--forest)', marginTop: 8 }}>Compare Exclusive Benefits</h2>
-              </div>
-              <div style={{ position: 'relative' }}>
-                {isMobileView && (
-                  <div style={{ position: 'absolute', top: 0, bottom: 0, left: -20, right: -20, pointerEvents: 'none', zIndex: 100 }}>
-                    <button className="floating-nav-btn" onClick={() => setColIdx2(prev => Math.max(0, prev - 1))} style={{ position: 'absolute', left: 0, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'auto', width: 44, height: 44, opacity: colIdx2 === 0 ? 0 : 1, transition: 'all 0.3s', background: '#fff', boxShadow: '0 8px 30px rgba(0,0,0,0.12)', border: '1px solid var(--border)' }}><IcChevronLeft /></button>
-                    <button className="floating-nav-btn" onClick={() => setColIdx2(prev => Math.min(comparePlans.length - 1, prev + 1))} style={{ position: 'absolute', right: 0, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'auto', width: 44, height: 44, opacity: colIdx2 === comparePlans.length - 1 ? 0 : 1, transition: 'all 0.3s', background: '#fff', boxShadow: '0 8px 30px rgba(0,0,0,0.12)', border: '1px solid var(--border)' }}><IcChevronRight /></button>
-                  </div>
-                )}
-                
-                <div ref={tableRef2} className="no-scrollbar table-container-shadow" style={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling:'touch' as any, position: 'relative' }}>
-                  <table className="plans-compare-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr style={{ background: 'var(--forest)' }}>
-                        <th className="sticky-col" style={{ padding: '18px 20px', textAlign: 'left', color: 'rgba(255,255,255,0.5)', fontSize: '0.75rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.12em', whiteSpace: 'nowrap', background: 'var(--forest)', borderRight: '1px solid rgba(255,255,255,0.1)' }}>Feature</th>
-                        {comparePlans.map((p: any, j: number) => (
-                          (!isMobileView || colIdx2 === j) && <th key={p.id || p.name} style={{ padding: '18px 20px', textAlign: 'center', color: 'var(--gold)', fontSize: '0.9rem', fontWeight: 600, whiteSpace: 'normal', background: 'var(--forest)' }}>{p.name}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                  <tbody>
-                    {/* Numeric rows — values pulled live from each plan (source of truth) */}
-                    {COMPARE_NUMERIC.map((f, i) => (
-                      <tr key={f.label} style={{ borderBottom: '1px solid var(--border)', background: i % 2 === 0 ? '#fafcfa' : '#fff' }}>
-                        <td className="sticky-col" style={{ padding: '14px 20px', fontSize: '0.88rem', color: 'var(--forest)', fontWeight: 500, whiteSpace: 'normal', background: i % 2 === 0 ? '#fafcfa' : '#fff', borderRight: '1px solid var(--border-gold)' }}>{f.label}</td>
-                        {comparePlans.map((p: any, j: number) => (
-                          (!isMobileView || colIdx2 === j) && <td key={p.id || j} style={{ padding: '14px 20px', textAlign: 'center', whiteSpace: 'normal' }}><CheckCell val={f.value(p)}/></td>
-                        ))}
-                      </tr>
-                    ))}
-                    {/* Qualitative rows — included from minTier column onward */}
-                    {COMPARE_FEATURES.map((f, i) => (
-                      <tr key={f.label} style={{ borderBottom: '1px solid var(--border)', background: (i + COMPARE_NUMERIC.length) % 2 === 0 ? '#fafcfa' : '#fff' }}>
-                        <td className="sticky-col" style={{ padding: '14px 20px', fontSize: '0.88rem', color: 'var(--forest)', fontWeight: 500, whiteSpace: 'normal', background: (i + COMPARE_NUMERIC.length) % 2 === 0 ? '#fafcfa' : '#fff', borderRight: '1px solid var(--border-gold)' }}>{f.label}</td>
-                        {comparePlans.map((p: any, j: number) => (
-                          (!isMobileView || colIdx2 === j) && <td key={p.id || j} style={{ padding: '14px 20px', textAlign: 'center', whiteSpace: 'normal' }}><CheckCell val={j >= f.minTier}/></td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* FAQ */}
           <div style={{ marginTop: 120 }}>
             <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: '2.2rem', textAlign: 'center', marginBottom: 52, color: 'var(--forest)' }}>Frequently Asked Questions</h2>
@@ -520,6 +429,11 @@ export default function PlansPage() {
 
       <style jsx global>{`
         .pulse-dot { width:10px; height:10px; border-radius:50%; background:var(--gold); animation: pulse 2s infinite; }
+        .p-nav-btn { width: 64px; height: 64px; border-radius: 50%; border: 1px solid var(--border-strong); background: #fff; color: var(--forest); cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: var(--sh-lg); transition: background 0.25s, color 0.25s, box-shadow 0.25s; }
+        .p-nav-prev { transform: translateX(-10px) rotate(180deg); }
+        .p-nav-next { transform: translateX(10px); }
+        .p-nav-btn:hover:not(:disabled) { background: var(--forest); color: #fff; box-shadow: var(--sh-xl); }
+        .p-card { transform-style: preserve-3d; }
         @keyframes pulse { 0% { transform:scale(1); opacity:1; } 50% { transform:scale(1.5); opacity:0.5; } 100% { transform:scale(1); opacity:1; } }
         .skeleton { background: linear-gradient(90deg, var(--bg-elevated) 25%, var(--border-gold) 50%, var(--bg-elevated) 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; }
         @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }

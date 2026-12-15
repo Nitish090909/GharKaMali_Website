@@ -18,7 +18,7 @@ import PriveHomeSection from '@/components/prive/PriveHomeSection';
 import { getPlans, getBlogs, getTaglines, getShopProducts, getPublicReviews } from '@/lib/api';
 import { planSlug } from '@/lib/slug';
 import { SHOP_ENABLED } from '@/lib/features';
-import { cleanPlanDescription, planCoverageText, getPlanPrice, priceSuffix } from '@/lib/planHelpers';
+import { cleanPlanDescription, planCoverageText, getPlanPrice, priceSuffix, pricePrefix, planHref, planButtonText } from '@/lib/planHelpers';
 import dynamic from 'next/dynamic';
 import SmoothScrollProvider from '@/components/SmoothScrollProvider';
 import ProductCard from '@/components/ProductCard';
@@ -1388,7 +1388,7 @@ export default function HomePage() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {[
                     { title: 'One-Time Plant Care', sub: 'Complete health visit & basic planting', tag: 'Popular' },
-                    { title: 'Monthly Subscription', sub: 'Scheduled visits to keep garden thriving', tag: 'Save 20%' },
+                    { title: 'Monthly Plant Care', sub: 'Build your own plan — your plants, visits & days', tag: 'From ₹1,199/mo' },
                     { title: 'Garden Setup & Design', sub: 'Custom balconies, terraces & indoor setups', tag: 'Custom' },
                   ].map((item, i) => (
                     <div
@@ -1509,7 +1509,7 @@ export default function HomePage() {
             <div style={{ textAlign: 'center', marginBottom: 32 }}>
               <div className="section-divider-line" data-story-rule />
               <span className="overline overline-dot">Subscription Experience</span>
-              <h2 className="display-2" data-story="title" style={{ color: 'var(--ink)', marginTop: 12, letterSpacing: '-0.02em' }}><Words text="Choose a" /> <span style={{ color: 'var(--leaf)', fontStyle: 'normal' }}><Words text="Monthly Plant Care Plan" /></span></h2>
+              <h2 className="display-2" data-story="title" style={{ color: 'var(--ink)', marginTop: 12, letterSpacing: '-0.02em' }}><Words text="Book a Visit or" /> <span style={{ color: 'var(--leaf)', fontStyle: 'normal' }}><Words text="Build Your Monthly Plan" /></span></h2>
             </div>
 
             <div data-story="rise" style={{ display: 'flex', flexWrap: 'wrap', gap: 24, justifyContent: 'center', marginBottom: 32 }}>
@@ -1517,7 +1517,9 @@ export default function HomePage() {
                 ? plans.filter((p: any) => p.is_featured === 1)
                 : plans.slice(0, 3)
               ).map((plan: any, i: number) => {
-                const isDark = i === 1;
+                const isDark = plan.plan_type === 'subscription';
+                const coverage = planCoverageText(plan);
+                const prefix = pricePrefix(plan);
                 return (
                   <div key={plan._id || i} className={`plan-home-card ${isDark ? 'v-pod' : 'v-glass'}`} data-tilt style={{
                     flex: '1 1 min(360px, calc(100vw - 40px))',
@@ -1528,22 +1530,23 @@ export default function HomePage() {
                     boxShadow: isDark ? 'var(--sh-xl)' : 'var(--sh-md)',
                     transition: 'all 0.4s var(--ease)',
                   }}>
-                    {plan.is_best_value === 1 && <div style={{ position: 'absolute', top: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--gold)', color: 'var(--forest)', padding: '4px 16px', borderRadius: 99, fontSize: '0.65rem', fontWeight: 900, whiteSpace: 'nowrap', boxShadow: '0 4px 12px rgba(201,168,76,0.3)', zIndex: 5 }}>BEST VALUE</div>}
+                    {!!plan.is_best_value && <div style={{ position: 'absolute', top: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--gold)', color: 'var(--forest)', padding: '4px 16px', borderRadius: 99, fontSize: '0.65rem', fontWeight: 900, whiteSpace: 'nowrap', boxShadow: '0 4px 12px rgba(201,168,76,0.3)', zIndex: 5 }}>BEST VALUE</div>}
 
-                    <div style={{ fontSize: '0.7rem', fontWeight: 800, color: isDark ? 'rgba(255,255,255,0.6)' : 'var(--sage)', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 10 }}>{plan.plan_type}</div>
+                    <div style={{ fontSize: '0.7rem', fontWeight: 800, color: isDark ? 'rgba(255,255,255,0.6)' : 'var(--sage)', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 10 }}>{plan.plan_type === 'subscription' ? 'Monthly' : plan.plan_type === 'ondemand' ? 'One-time' : plan.plan_type}</div>
                     <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.7rem', fontWeight: 600, color: isDark ? '#fff' : 'var(--ink)', marginBottom: 10, letterSpacing: '-0.02em' }}>{plan.name}</h3>
-                    <p style={{ color: isDark ? 'rgba(255,255,255,0.7)' : 'var(--text-2)', fontSize: '0.92rem', marginBottom: planCoverageText(plan) ? 12 : 32, lineHeight: 1.6 }}>{plan.tagline || cleanPlanDescription(plan.description) || 'Elevate your living space with our premium botanical maintenance plans.'}</p>
-                    {plan.plan_type === 'subscription' && planCoverageText(plan) && (
-                      <div style={{ fontSize: '0.82rem', fontWeight: 800, color: isDark ? 'var(--gold)' : 'var(--forest)', marginBottom: 32 }}>🌿 {planCoverageText(plan)}</div>
+                    <p style={{ color: isDark ? 'rgba(255,255,255,0.7)' : 'var(--text-2)', fontSize: '0.92rem', marginBottom: coverage ? 12 : 32, lineHeight: 1.6 }}>{plan.tagline || cleanPlanDescription(plan.description) || 'Elevate your living space with our premium botanical maintenance plans.'}</p>
+                    {plan.plan_type === 'subscription' && coverage && (
+                      <div style={{ fontSize: '0.82rem', fontWeight: 800, color: isDark ? 'var(--gold)' : 'var(--forest)', marginBottom: 32 }}>🌿 {coverage}</div>
                     )}
 
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 36, flexWrap: 'wrap', maxWidth: '100%', overflow: 'hidden' }}>
+                      {prefix && <span style={{ fontSize: '0.95rem', color: isDark ? 'rgba(255,255,255,0.75)' : 'var(--sage)', fontWeight: 700, flexShrink: 0 }}>{prefix.trim()}</span>}
                       <span style={{ fontFamily: 'var(--font-serif)', fontSize: 'clamp(1.8rem, 4vw, 2.6rem)', fontWeight: 600, color: isDark ? 'var(--lime)' : 'var(--ink)', letterSpacing: '-0.01em', wordBreak: 'break-word' }}>₹{getPlanPrice(plan)}</span>
                       <span style={{ fontSize: '0.88rem', color: isDark ? 'rgba(255,255,255,0.4)' : 'var(--sage)', fontWeight: 600, flexShrink: 0 }}>{priceSuffix(plan)}</span>
                     </div>
 
-                    <Link href={`/book/${planSlug(plan)}`} className={`btn ${isDark ? 'btn-gold' : 'btn-forest'} btn-lg`} style={{ width: '100%', justifyContent: 'center', padding: '14px', fontSize: '0.88rem' }}>
-                      {plan.plan_type === 'subscription' ? 'Subscribe Now →' : 'Book a Visit →'}
+                    <Link href={planHref(plan, planSlug(plan))} className={`btn ${isDark ? 'btn-gold' : 'btn-forest'} btn-lg`} style={{ width: '100%', justifyContent: 'center', padding: '14px', fontSize: '0.88rem' }}>
+                      {planButtonText(plan)} →
                     </Link>
                   </div>
                 );
@@ -1552,7 +1555,7 @@ export default function HomePage() {
 
             <div style={{ textAlign: 'center' }}>
               <div style={{ height: 1.5, background: 'linear-gradient(90deg, transparent, var(--border-gold), transparent)', marginBottom: 28, maxWidth: 400, margin: '0 auto 48px' }} />
-              <Link href="/plans" className="btn btn-outline btn-lg" style={{ padding: '16px 52px', fontSize: '0.88rem', fontWeight: 700 }}>
+              <Link href="/book/monthly" className="btn btn-outline btn-lg" style={{ padding: '16px 52px', fontSize: '0.88rem', fontWeight: 700 }}>
                 Start Monthly Care
               </Link>
             </div>

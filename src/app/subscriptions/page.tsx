@@ -10,6 +10,7 @@ import { useAuth } from '@/store/auth';
 import { getMySubscriptions, cancelSubscription, pauseSubscription, resumeSubscription, selectSubscriptionDates } from '@/lib/api';
 import { payWithRazorpay } from '@/lib/razorpay';
 import WalletPayToggle from '@/components/WalletPayToggle';
+import RenewalPanel from '@/components/RenewalPanel';
 
 const IcPause = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>;
 const IcPlay  = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>;
@@ -159,9 +160,9 @@ export default function SubscriptionsPage() {
               </div>
               <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: '1.8rem', marginBottom: 14, color: 'var(--forest)' }}>No active subscriptions</h2>
               <p style={{ color: 'var(--sage)', marginBottom: 36, maxWidth: 400, margin: '0 auto 36px', lineHeight: 1.7, fontSize: '1rem', fontWeight: 500 }}>
-                Start a regular monthly plan and leave your cinematic garden maintenance on auto-pilot.
+                Build a monthly plan around your plants and preferred visit day — and leave your garden care on auto-pilot.
               </p>
-              <Link href="/plans" className="btn btn-primary btn-lg">Browse Care Plans</Link>
+              <Link href="/book/monthly" className="btn btn-primary btn-lg">Build my monthly plan</Link>
             </div>
           )}
 
@@ -171,6 +172,11 @@ export default function SubscriptionsPage() {
               {subs.map((sub: any, i: number) => {
                 const isActive = sub.status === 'active';
                 const isPaused = sub.status === 'paused';
+                // Monthly plans built in the planner carry their own snapshot
+                // (plants × visits); the shared anchor plan's price/visits are not theirs.
+                const snap = sub.plan_snapshot && typeof sub.plan_snapshot === 'object' ? sub.plan_snapshot : null;
+                const visitsTotal = snap ? (Number(sub.visits_total) || Number(snap.visits) || 0) : sub.plan?.visits_per_month;
+                const monthlyPrice = snap ? Number(snap.total ?? sub.amount_paid) : sub.plan?.price;
                 return (
                   <div key={sub.id} className="card" style={{ padding: 0, border: `2px solid ${isActive ? 'var(--gold)' : 'var(--border)'}`, overflow: 'hidden', boxShadow: isActive ? 'var(--sh-md)' : 'none', animation: `fade-up 0.5s var(--ease) ${i * 80}ms both`, borderRadius: 28, display: 'flex', flexDirection: 'column' }}>
                     <div onClick={() => setViewingDetails(sub)} style={{ cursor: 'pointer', background: isActive ? 'var(--bg-elevated)' : 'transparent', padding: 'clamp(16px,3vw,28px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16, flex: 1 }}>
@@ -184,7 +190,7 @@ export default function SubscriptionsPage() {
                         </div>
                         <div style={{ display: 'flex', gap: 16, fontSize: '0.85rem', color: 'var(--sage)', fontWeight: 600 }}>
                            <span>{sub.plant_count ?? 0} plants</span>
-                           <span>{sub.scheduled_visits_count ?? 0}/{sub.plan?.visits_per_month ?? '—'} visits</span>
+                           <span>{snap ? `${visitsTotal} visits/month` : `${sub.scheduled_visits_count ?? 0}/${visitsTotal ?? '—'} visits`}</span>
                         </div>
                       </div>
 
@@ -198,7 +204,7 @@ export default function SubscriptionsPage() {
                          )}
                          <div style={{ textAlign: 'center' }}>
                             <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase', marginBottom: 4 }}>Price</div>
-                            <div style={{ fontWeight: 900, color: 'var(--gold-deep)', fontSize: '1.25rem' }}>₹{sub.plan?.price?.toLocaleString('en-IN') ?? '—'}</div>
+                            <div style={{ fontWeight: 900, color: 'var(--gold-deep)', fontSize: '1.25rem' }}>{monthlyPrice != null && !Number.isNaN(Number(monthlyPrice)) ? `₹${Number(monthlyPrice).toLocaleString('en-IN')}` : '—'}</div>
                          </div>
                       </div>
 
@@ -230,11 +236,18 @@ export default function SubscriptionsPage() {
                         </div>
                       </div>
 
+                      {/* Monthly renewal (planner plans only — panel hides itself otherwise) */}
+                      {isActive && snap && (
+                        <div style={{ width: '100%' }}>
+                          <RenewalPanel subscriptionId={sub.id} />
+                        </div>
+                      )}
+
                       {/* Right: Actions */}
                       <div className="subs-action-row" style={{ display: 'flex', gap: 10, flexShrink: 0, marginTop: 16 }}>
                         {isActive && (
                           <>
-                            {(sub.scheduled_visits_count || 0) < (sub.plan?.visits_per_month || 0) && (
+                            {!snap && (sub.scheduled_visits_count || 0) < (sub.plan?.visits_per_month || 0) && (
                               <button onClick={(e) => {
                                 e.stopPropagation();
                                 setSchedulingSub(sub);
@@ -282,11 +295,11 @@ export default function SubscriptionsPage() {
                 <IcInfo />
               </div>
               <div style={{ flex: 1, minWidth: 200 }}>
-                <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: 900, marginBottom: 8, fontSize: 'clamp(1.2rem,2vw,1.4rem)', margin: '0 0 8px', color: 'var(--forest)' }}>Save more with annual billing</h3>
-                <p style={{ color: 'var(--sage)', fontSize: '0.95rem', lineHeight: 1.65, margin: 0, fontWeight: 500 }}>Lock in your rate and get 2 months completely free when you switch to annual payments.</p>
+                <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: 900, marginBottom: 8, fontSize: 'clamp(1.2rem,2vw,1.4rem)', margin: '0 0 8px', color: 'var(--forest)' }}>Never miss a month of visits</h3>
+                <p style={{ color: 'var(--sage)', fontSize: '0.95rem', lineHeight: 1.65, margin: 0, fontWeight: 500 }}>Monthly plans renew from your wallet. Turn on UPI or card autopay as a backup so a short wallet never pauses your plant care.</p>
               </div>
-              <Link href="/plans" className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, padding: '14px 28px' }}>
-                Upgrade Plan <IcArrow />
+              <Link href="/autopay" className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, padding: '14px 28px' }}>
+                Set up autopay <IcArrow />
               </Link>
             </div>
           )}

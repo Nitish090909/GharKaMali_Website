@@ -1,5 +1,5 @@
 'use client';
-import { createRazorpayOrder, verifyRazorpayPayment, cancelRazorpayPayment } from './api';
+import { createRazorpayOrder, verifyRazorpayPayment, cancelRazorpayPayment, setupAutopay, verifyAutopay, AutopayView } from './api';
 
 declare global {
   interface Window { Razorpay?: any }
@@ -90,6 +90,61 @@ export async function payWithRazorpay(args: RazorpayArgs): Promise<RazorpayResul
       },
     });
     rzp.on('payment.failed', (resp: any) => resolve({ ok: false, message: resp?.error?.description || 'Payment failed' }));
+    rzp.open();
+  });
+}
+
+export type AutopayResult = RazorpayResult & { autopay?: AutopayView };
+
+// Autopay setup: a ₹1 authorisation on a recurring-enabled order (refunded by
+// the backend) creates the UPI Autopay / card token. Same Checkout script as
+// payments; verification goes to /customer/autopay/verify instead.
+export async function setupAutopayWithRazorpay(method: 'upi' | 'card'): Promise<AutopayResult> {
+  const loaded = await loadCheckoutScript();
+  if (!loaded || !window.Razorpay) {
+    return { ok: false, message: 'Could not load the payment gateway. Please check your connection and try again.' };
+  }
+
+  let setup: Awaited<ReturnType<typeof setupAutopay>>;
+  try {
+    setup = await setupAutopay(method);
+  } catch (e: any) {
+    return { ok: false, message: e?.message || 'Could not start autopay setup.' };
+  }
+  if (!setup?.key_id || !setup?.order_id || !setup?.customer_id) {
+    return { ok: false, message: 'Autopay is not configured. Please contact support.' };
+  }
+
+  return new Promise<AutopayResult>((resolve) => {
+    const rzp = new window.Razorpay({
+      key: setup.key_id,
+      order_id: setup.order_id,
+      customer_id: setup.customer_id,
+      recurring: setup.recurring || '1',
+      amount: setup.amount,
+      currency: setup.currency || 'INR',
+      name: setup.name || 'GharKaMali',
+      description: setup.description || '',
+      // The order is already restricted to this method; prefill nudges Checkout to open on it.
+      prefill: { ...(setup.prefill || {}), method: setup.method || method },
+      theme: { color: '#03411a' },
+      handler: async (resp: any) => {
+        try {
+          const r = await verifyAutopay({
+            razorpay_order_id: resp.razorpay_order_id,
+            razorpay_payment_id: resp.razorpay_payment_id,
+            razorpay_signature: resp.razorpay_signature,
+          });
+          resolve({ ok: true, message: r?.message, autopay: r?.data });
+        } catch (e: any) {
+          resolve({ ok: false, message: e?.message || 'We could not confirm autopay. If ₹1 was deducted it will be refunded.' });
+        }
+      },
+      modal: {
+        ondismiss: () => resolve({ ok: false, cancelled: true, message: 'Autopay setup cancelled' }),
+      },
+    });
+    rzp.on('payment.failed', (resp: any) => resolve({ ok: false, message: resp?.error?.description || 'Autopay setup failed' }));
     rzp.open();
   });
 }

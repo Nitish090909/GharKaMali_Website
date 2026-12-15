@@ -15,8 +15,26 @@ export const cleanPlanDescription = (desc?: string): string =>
     .replace(/[—-]\s*$/, '')
     .trim();
 
+// The single "Monthly Plant Care" card (fixed monthly/annual plans were retired
+// 15 Dec 2026): a subscription with no fixed visit count, priced "from" the
+// lowest matrix price and built in the 3-step planner at /book/monthly.
+export const isBuildYourOwnPlan = (plan: any): boolean =>
+  plan?.plan_type === 'subscription' && !Number(plan?.visits_per_month);
+
+// Where a plan card's button goes.
+export const planHref = (plan: any, oneTimeSlug: string): string =>
+  plan?.plan_type === 'subscription' ? '/book/monthly' : `/book/${oneTimeSlug}`;
+
+// Admin-set button label ('Select' is the column default, not a real label).
+export const planButtonText = (plan: any): string =>
+  plan?.button_text && plan.button_text !== 'Select'
+    ? String(plan.button_text)
+    : plan?.plan_type === 'subscription' ? 'Build my plan' : 'Book Now';
+
 // "3 visits/month · up to 40 plants" built from the real structured fields.
+// Empty for the build-your-own card: its features already list the ranges.
 export const planCoverageText = (plan: any): string => {
+  if (isBuildYourOwnPlan(plan)) return '';
   const parts: string[] = [];
   if (plan?.visits_per_month) parts.push(`${plan.visits_per_month} visit${plan.visits_per_month > 1 ? 's' : ''}/month`);
   if (plan?.max_plants) parts.push(`up to ${plan.max_plants} plants`);
@@ -32,13 +50,12 @@ export const getPlanPrice = (plan: any, zone?: any): string => {
   return num.toLocaleString('en-IN');
 };
 
-export const isAnnualPlan = (plan: any): boolean =>
-  Number(plan?.duration_days) >= 360 ||
-  /-annual$/i.test(plan?.slug || '') ||
-  /\(annual\)/i.test(plan?.name || '');
+// "From" before the build-your-own card's price (it is the lowest matrix price).
+export const pricePrefix = (plan: any): string => (isBuildYourOwnPlan(plan) ? 'From ' : '');
 
-// '/year' for annual subscriptions, '/mo' for monthly subscriptions, '/visit' for on-demand.
+// The build-your-own card shows its price_subtitle ("per month, onwards");
+// otherwise '/mo' for subscriptions and '/visit' for on-demand.
 export const priceSuffix = (plan: any): string =>
-  plan?.plan_type === 'subscription'
-    ? isAnnualPlan(plan) ? '/year' : '/mo'
-    : '/visit';
+  isBuildYourOwnPlan(plan) && plan?.price_subtitle
+    ? String(plan.price_subtitle)
+    : plan?.plan_type === 'subscription' ? '/mo' : '/visit';

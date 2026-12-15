@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -34,10 +35,17 @@ export default function WalletPage() {
   const { isAuthenticated, isLoading, updateUser } = useAuth();
   const [amount, setAmount] = useState(500);
   const [custom, setCustom] = useState('');
-  
+  // ?amount=<n> prefills the top-up (renewal recharge reminders + renewal panel).
+  const [needed, setNeeded] = useState(0);
+
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) router.replace('/login?redirect=/wallet');
+    if (!isLoading && !isAuthenticated) router.replace(`/login?redirect=${encodeURIComponent(`/wallet${window.location.search}`)}`);
   }, [isAuthenticated, isLoading, router]);
+
+  useEffect(() => {
+    const n = Math.ceil(Number(new URLSearchParams(window.location.search).get('amount')) || 0);
+    if (n > 0) { setNeeded(n); setCustom(String(n)); }
+  }, []);
   
   const { data: profile } = useQuery({ queryKey: ['profile'], queryFn: getProfile, enabled: isAuthenticated });
 
@@ -67,6 +75,10 @@ export default function WalletPage() {
       toast.success('Wallet topped up successfully!');
       qc.invalidateQueries({ queryKey: ['profile'] });
       qc.invalidateQueries({ queryKey: ['wallet'] });
+      // A top-up settles any renewal already in its charge window.
+      qc.invalidateQueries({ queryKey: ['renewal'] });
+      qc.invalidateQueries({ queryKey: ['subscriptions'] });
+      setNeeded(0);
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -194,6 +206,11 @@ export default function WalletPage() {
                   <div style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--bg-elevated)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--forest)' }}><IcPlus /></div>
                   <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: '1.6rem', color: 'var(--forest)' }}>Add Money</h3>
                 </div>
+                {needed > 0 && (
+                  <div style={{ background: '#FEF3C7', border: '1px solid #FCD34D', borderRadius: 16, padding: '12px 16px', marginBottom: 20, fontSize: '0.85rem', fontWeight: 700, color: '#92400E', lineHeight: 1.5 }}>
+                    Add ₹{needed.toLocaleString('en-IN')} to cover your monthly plan renewal.
+                  </div>
+                )}
                 {/* Quick amounts */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 12, marginBottom: 28 }}>
                   {AMOUNTS.map(a => (
@@ -242,6 +259,16 @@ export default function WalletPage() {
                   SECURED BY INDUSTRY-STANDARD ENCRYPTION
                 </div>
               </div>
+
+              {/* Autopay backup for monthly plan renewals */}
+              <Link href="/autopay" className="card" style={{ marginTop: 20, textDecoration: 'none', borderRadius: 24, padding: '20px 24px', display: 'flex', gap: 16, alignItems: 'center', border: '1px solid var(--border-gold)' }}>
+                <div style={{ width: 48, height: 48, borderRadius: 14, background: 'var(--bg-elevated)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: 'var(--forest)' }}><IcTopup /></div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 900, fontSize: '1rem', color: 'var(--forest)', marginBottom: 4 }}>Autopay for monthly plans</div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--sage)', fontWeight: 600, lineHeight: 1.5 }}>UPI or card backup when your wallet is short on renewal day</div>
+                </div>
+                <span style={{ color: 'var(--forest)', fontWeight: 900 }}>→</span>
+              </Link>
             </div>
           </div>
         </div>

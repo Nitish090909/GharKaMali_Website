@@ -8,6 +8,7 @@ import Footer from '@/components/Footer';
 import { useAuth } from '@/store/auth';
 import { getProfile, getMyBookings, getMySubscriptions, getMyOrders } from '@/lib/api';
 import { SHOP_ENABLED } from '@/lib/features';
+import RenewalPanel from '@/components/RenewalPanel';
 
 /* ─── Icons ──────────────────────────────────────────────────────────────────── */
 const IcCal   = () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>;
@@ -15,6 +16,7 @@ const IcLeaf  = () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none
 const IcShop  = () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>;
 const IcBrain = () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96-.46 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-1.14zm5 0A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96-.46 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-1.14z"/></svg>;
 const IcArrow = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><polyline points="9 18 15 12 9 6"/></svg>;
+const IcRepeat = () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>;
 const IcPlus  = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>;
 
 const STATUS_STYLES: Record<string,[string,string]> = {
@@ -50,6 +52,10 @@ export default function DashboardPage() {
   const subs: any[]     = Array.isArray(sRaw) ? sRaw : ((sRaw as any)?.subscriptions ?? (sRaw as any)?.items ?? []);
   const orders: any[]    = Array.isArray(oRaw) ? oRaw : [];
   const activeSub = subs.find((s:any) => s.status === 'active');
+  // Planner-built monthly plans carry their own plants × visits snapshot.
+  const activeSnap = activeSub?.plan_snapshot && typeof activeSub.plan_snapshot === 'object' ? activeSub.plan_snapshot : null;
+  const activeVisits = activeSnap ? (Number(activeSub.visits_total) || Number(activeSnap.visits) || 0) : activeSub?.plan?.visits_per_month;
+  const activePrice = activeSnap ? Number(activeSnap.total ?? activeSub.amount_paid) : Number(activeSub?.plan?.price);
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
@@ -207,9 +213,9 @@ export default function DashboardPage() {
                   <div style={{ position:'absolute', top:-40, right:-40, width:200, height:200, borderRadius:'50%', background:'rgba(201,168,76,0.3)', filter: 'blur(50px)' }} />
                   <p style={{ fontSize:'0.8rem', fontWeight:900, color:'var(--gold-light)', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:12, fontFamily: 'var(--font-mono)' }}>Active Plan</p>
                   <h3 style={{ fontFamily:'var(--font-display)', fontWeight:900, color:'#fff', fontSize:'1.8rem', marginBottom:8, lineHeight: 1.1 }}>{activeSub.plan?.name}</h3>
-                  <p style={{ fontSize:'0.9rem', color:'rgba(255,255,255,0.9)', opacity: 0.9, marginBottom:32, fontWeight: 500 }}>{activeSub.plan?.visits_per_month} visits/mo · {activeSub.plant_count} plants</p>
+                  <p style={{ fontSize:'0.9rem', color:'rgba(255,255,255,0.9)', opacity: 0.9, marginBottom:32, fontWeight: 500 }}>{activeVisits} visits/mo · {activeSub.plant_count} plants</p>
                   <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap: 12, flexWrap: 'wrap' }}>
-                    <span style={{ fontFamily:'var(--font-display)', fontSize:'clamp(1.5rem, 4vw, 2.2rem)', fontWeight:900, color:'var(--gold)' }}>₹{activeSub.plan?.price?.toLocaleString('en-IN')}<span style={{ fontSize:'0.9rem', color:'rgba(255,255,255,0.7)', fontWeight:600 }}>/mo</span></span>
+                    <span style={{ fontFamily:'var(--font-display)', fontSize:'clamp(1.5rem, 4vw, 2.2rem)', fontWeight:900, color:'var(--gold)' }}>₹{Number.isFinite(activePrice) ? activePrice.toLocaleString('en-IN') : '—'}<span style={{ fontSize:'0.9rem', color:'rgba(255,255,255,0.7)', fontWeight:600 }}>/mo</span></span>
                     <Link href="/subscriptions" style={{ background:'#fff', color:'var(--forest)', padding:'10px 24px', borderRadius:99, fontSize:'0.9rem', fontWeight:800, textDecoration:'none', boxShadow: 'var(--sh-sm)', whiteSpace: 'nowrap' }}>Manage</Link>
                   </div>
                 </div>
@@ -217,10 +223,23 @@ export default function DashboardPage() {
                 <div className="card" style={{ borderRadius:32, padding:'clamp(32px,4vw,40px)', textAlign:'center', border: '1.5px solid var(--border-gold)' }}>
                   <div style={{ width:72, height:72, borderRadius:20, background:'var(--bg-elevated)', border: '1.5px solid var(--gold)', display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto 20px', color:'var(--forest)' }}><IcLeaf /></div>
                   <h3 style={{ fontFamily:'var(--font-display)', fontWeight:900, marginBottom:12, fontSize:'1.5rem', color:'var(--forest)' }}>Start a Subscription</h3>
-                  <p style={{ color:'var(--sage)', fontSize:'0.95rem', lineHeight:1.65, marginBottom:28, fontWeight: 600 }}>Save up to 30% with monthly cinematic garden care plans</p>
-                  <Link href="/plans" className="btn btn-primary btn-lg" style={{ width:'100%', justifyContent:'center' }}>Compare Plans</Link>
+                  <p style={{ color:'var(--sage)', fontSize:'0.95rem', lineHeight:1.65, marginBottom:28, fontWeight: 600 }}>Build a monthly plan around your plants and preferred visit day — from ₹1,199/month.</p>
+                  <Link href="/book/monthly" className="btn btn-primary btn-lg" style={{ width:'100%', justifyContent:'center' }}>Build my plan</Link>
                 </div>
               )}
+
+              {/* Renewal status for the active planner plan (hides itself otherwise) */}
+              {activeSub && activeSnap && <RenewalPanel subscriptionId={activeSub.id} compact />}
+
+              {/* Autopay */}
+              <Link href="/autopay" className="card" style={{ textDecoration:'none', borderRadius:28, padding:'24px', display:'flex', gap:20, alignItems:'center', border: '1px solid var(--border-gold)' }}>
+                <div style={{ width:60, height:60, borderRadius:16, background:'var(--bg-elevated)', border:'1px solid var(--border)', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0, color:'var(--forest)' }}><IcRepeat /></div>
+                <div style={{ flex:1 }}>
+                  <div style={{ fontWeight:900, fontSize:'1.05rem', color:'var(--forest)', marginBottom:4 }}>Autopay</div>
+                  <div style={{ fontSize:'0.85rem', color:'var(--sage)', fontWeight: 600 }}>UPI or card backup for monthly renewals</div>
+                </div>
+                <span style={{ color:'var(--forest)', display:'flex' }}><IcArrow /></span>
+              </Link>
 
               {/* AI feature promo */}
               <Link href="/plantopedia" className="card" style={{ textDecoration:'none', borderRadius:28, padding:'24px', display:'flex', gap:20, alignItems:'center', border: '1px solid var(--border-gold)' }}>

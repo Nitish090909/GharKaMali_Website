@@ -4,7 +4,7 @@
 GharKaMali is India's premier home plant care service. We connect homeowners with trained, certified gardeners for regular garden maintenance, plant care, and botanical consultations. Operating in Noida, Greater Noida, and expanding to other cities.
 
 ## Services
-- **Subscription Plans**: Regular garden visits (8-16 visits/month) starting ₹349/month
+- **Monthly Plant Care**: Build your own monthly plan — choose your plants, visits per month and preferred visit day(s); gardener availability is checked before you pay. From ₹1,199/month. Renews monthly from the GharKaMali wallet, with UPI/card autopay as a backup
 - **On-Demand Booking**: Book a one-time gardener visit for your home garden
 - **Plant Expert Consultation**: Professional advice on plant health, landscaping, and garden design
 - **Plantopedia**: AI-powered plant identification and care guidance
@@ -16,7 +16,7 @@ GharKaMali is India's premier home plant care service. We connect homeowners wit
 - Before/after photo documentation of garden work
 - OTP-verified visits for security
 - Wallet system for easy payments
-- Subscription management with pause/resume
+- Subscription management with pause/resume and auto-renewal
 
 ## Coverage Areas
 - Noida (all sectors)

@@ -62,7 +62,7 @@ export default function TreeScene() {
       scene.add(bounce);
 
       // ── Procedural bark texture ──
-      function makeBarkTexture(): THREE.Texture {
+      function makeBarkTexture(): import('three').Texture {
         const size = 256;
         const canvas = document.createElement('canvas');
         canvas.width = size; canvas.height = size;
@@ -96,7 +96,7 @@ export default function TreeScene() {
       }
 
       // ── Procedural leaf texture ──
-      function makeLeafTexture(hue: number): THREE.Texture {
+      function makeLeafTexture(hue: number): import('three').Texture {
         const size = 128;
         const canvas = document.createElement('canvas');
         canvas.width = size; canvas.height = size;
@@ -297,7 +297,7 @@ export default function TreeScene() {
       ground.receiveShadow = true;
       scene.add(ground);
 
-      const trees: THREE.Group[] = [];
+      const trees: import('three').Group[] = [];
       trees.push(buildTree(-16, 0, -12, 1.9, leafMat1));
       trees.push(buildTree(16, 0, -12, 1.8, leafMat2));
       trees.push(buildTree(-8, 0, -9, 1.6, leafMat1));

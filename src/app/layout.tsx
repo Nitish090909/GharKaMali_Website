@@ -80,7 +80,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               '@context': 'https://schema.org',
               '@type': 'LocalBusiness',
               name: 'GharKaMali',
-              description: 'Expert plant care at your home. Professional gardening services starting ₹349/month.',
+              description: 'Expert plant care at your home. One-time gardener visits from ₹349 and build-your-own monthly plant-care plans from ₹1,199/month.',
               url: 'https://gharkamali.com',
               telephone: '+91-9999999999',
               address: {

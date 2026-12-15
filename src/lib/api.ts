@@ -45,8 +45,9 @@ export class ApiError extends Error {
   }
 }
 
-async function req<T = any>(path: string, opts: RequestInit & { auth?: boolean; timeout?: number } = {}): Promise<T> {
-  const { auth = true, timeout = 30000, ...rest } = opts; // 30 second default timeout
+async function req<T = any>(path: string, opts: RequestInit & { auth?: boolean; timeout?: number; envelope?: boolean } = {}): Promise<T> {
+  // envelope: return the whole { success, message, data } body instead of just data.
+  const { auth = true, timeout = 30000, envelope = false, ...rest } = opts; // 30 second default timeout
   const headers: Record<string, string> = { ...(rest.headers as any) };
   if (auth) { const t = getToken(); if (t) headers['Authorization'] = `Bearer ${t}`; }
   if (!(rest.body instanceof FormData)) headers['Content-Type'] = 'application/json';
@@ -70,7 +71,7 @@ async function req<T = any>(path: string, opts: RequestInit & { auth?: boolean; 
       throw new ApiError('Your session has expired. Please log in again.', 401, json);
     }
     if (!res.ok) throw new ApiError(json?.message || `Error ${res.status}`, res.status, json);
-    return (json?.data ?? json) as T;
+    return (envelope ? json : (json?.data ?? json)) as T;
   } catch (error) {
     clearTimeout(timeoutId);
     if (error.name === 'AbortError') {
@@ -253,6 +254,32 @@ export type MonthlyQuote = {
   gst_rate: number;
   gst: number;
   total: number;
+  period_end?: string;
+  // Present when the quote was given a location. checked=false → no location sent.
+  availability?: MonthlyAvailability;
+};
+
+// Gardener availability for every planned date (only when a location is sent).
+export type MonthlyAvailabilityDate = {
+  date: string;              // 'YYYY-MM-DD' (after any date_overrides)
+  available: boolean;
+  reason: string | null;     // why it's unavailable
+  alternatives?: string[];   // up to 3 open days within ±3 days (unavailable dates only)
+};
+export type MonthlyAvailability = {
+  checked: boolean;
+  all_available?: boolean;
+  dates?: MonthlyAvailabilityDate[];
+  other_weekdays?: string[]; // single-weekday plans: weekdays where every date is open
+};
+
+// { "<planned date>": "<replacement date>" } — swaps individual generated dates.
+export type DateOverrides = Record<string, string>;
+
+type MonthlyLocation = {
+  geofence_id?: number | null;
+  service_latitude?: number;
+  service_longitude?: number;
 };
 
 export const getMonthlyOptions = (): Promise<MonthlyOptions> =>
@@ -264,25 +291,82 @@ export const quoteMonthlyPlan = (b: {
   weekdays: string[];   // lowercase 3-letter names; one for 2/3/4 visits, two distinct for 8
   start_date?: string;  // 'YYYY-MM-DD'
   coupon_code?: string;
-}): Promise<MonthlyQuote> =>
+  date_overrides?: DateOverrides;
+} & MonthlyLocation): Promise<MonthlyQuote> =>
   req('/monthly-plans/quote', { method: 'POST', auth: false, body: JSON.stringify(b) });
 
+// 409 { code: 'DATES_UNAVAILABLE', data: { availability, quote } } when a planned
+// date lost its gardener capacity between quote and checkout.
 export const subscribeMonthlyPlan = (b: {
   plants: number;
   visits: number;
   weekdays: string[];
   start_date?: string;
   coupon_code?: string;
+  date_overrides?: DateOverrides;
   geofence_id: number | null;
   service_address: string;
   service_latitude: number;
   service_longitude: number;
   flat_no?: string; building?: string; area?: string; landmark?: string;
   city?: string; state?: string; pincode?: string;
-  payment_method?: string;
+  payment_method: 'razorpay' | 'wallet';
   auto_renew?: boolean;
 }): Promise<{ subscription: any; quote: MonthlyQuote }> =>
   req('/monthly-plans/subscribe', { method: 'POST', body: JSON.stringify(b) });
+
+// ─── MONTHLY PLAN RENEWAL (wallet first, autopay as backup) ──────────────────
+export type AutopayView = {
+  id: number;
+  method: 'upi' | 'card' | string;
+  status: string;
+  details: { vpa?: string; last4?: string; network?: string } | null;
+  max_amount: number;
+  created_at?: string;
+};
+export type RenewalStatus = {
+  auto_renew: boolean;
+  renews_on: string;   // first day of the next period
+  charge_on: string;   // day the renewal is charged
+  amount: number;
+  renewal: {
+    id: number;
+    status: 'scheduled' | 'charging' | 'failed';
+    period_start: string;
+    period_end: string;
+    visit_dates: string[] | null;
+    amount: number;
+    method: string | null;
+    last_error: string | null;
+    attempts: number;
+  } | null;
+  wallet_balance: number;
+  shortfall: number;
+  autopay: AutopayView | null;
+};
+
+// Only for matrix plans (plan_snapshot set); others answer 400.
+export const getSubscriptionRenewal = (id: number): Promise<RenewalStatus> =>
+  req(`/subscriptions/${id}/renewal`);
+export const setSubscriptionAutoRenew = (id: number, auto_renew: boolean): Promise<{ success: boolean; message: string; data: { auto_renew: boolean } }> =>
+  req(`/subscriptions/${id}/auto-renew`, { method: 'PATCH', body: JSON.stringify({ auto_renew }), envelope: true });
+export const renewSubscriptionNow = (id: number): Promise<{ success: boolean; message: string; data: { status: string; method?: string } }> =>
+  req(`/subscriptions/${id}/renew-now`, { method: 'POST', envelope: true });
+
+// ─── AUTOPAY (Razorpay recurring token: UPI Autopay / card) ──────────────────
+export type AutopayInfo = { autopay: AutopayView | null; methods: string[]; available: boolean; max_amount: number };
+export type AutopaySetup = {
+  key_id: string; order_id: string; customer_id: string; amount: number; currency: string;
+  recurring: '1'; method: 'upi' | 'card'; name: string; description: string;
+  prefill: { name?: string; email?: string; contact?: string };
+};
+export const getAutopay = (): Promise<AutopayInfo> => req('/customer/autopay');
+export const setupAutopay = (method: 'upi' | 'card'): Promise<AutopaySetup> =>
+  req('/customer/autopay/setup', { method: 'POST', body: JSON.stringify({ method }) });
+export const verifyAutopay = (b: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }): Promise<{ success: boolean; message: string; data: AutopayView }> =>
+  req('/customer/autopay/verify', { method: 'POST', body: JSON.stringify(b), envelope: true });
+export const cancelAutopay = (): Promise<{ success: boolean; message: string }> =>
+  req('/customer/autopay', { method: 'DELETE', envelope: true });
 
 // ─── ADDRESSES ─────────────────────────────────────────────────────────────────
 export const getMyAddresses = () => req('/addresses');

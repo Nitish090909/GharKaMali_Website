@@ -12,7 +12,7 @@ import { useCart } from '@/store/cart';
 import { checkServiceability, getPlans, getAddons, getOneTimePricing, createBooking, createSubscription, getPreviousGardeners, checkGardenerAvailability, submitContact, validateCoupon, getAvailableCoupons, getServiceDetails, CouponScope, ServiceDetail } from '@/lib/api';
 import CouponList, { AvailableCoupon } from '@/components/CouponList';
 import ServiceDetailContent from '@/components/ServiceDetailContent';
-import { cleanPlanDescription } from '@/lib/planHelpers';
+import { cleanPlanDescription, pricePrefix } from '@/lib/planHelpers';
 import { payWithRazorpay } from '@/lib/razorpay';
 import WalletPayToggle from '@/components/WalletPayToggle';
 import { v, firstError, sanitize } from '@/lib/validators';
@@ -157,10 +157,16 @@ function BookFlow() {
   useEffect(() => {
     if (!planSlugParam || plans.length === 0) return;
     const match = plans.find(p => (p.slug || slugify(p.name)) === planSlugParam);
+    // Monthly care is built in the 3-step planner (fixed monthly plans were retired).
+    if (match?.plan_type === 'subscription') { router.replace('/book/monthly'); return; }
     if (match && form.plan_id !== match.id) {
       setForm(f => ({ ...f, plan_id: match.id }));
     }
   }, [planSlugParam, plans]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Legacy ?plan=<id> pointing at a subscription plan → the planner too.
+  useEffect(() => {
+    if (selectedPlan?.plan_type === 'subscription') router.replace('/book/monthly');
+  }, [selectedPlan?.plan_type]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const updateAddr = (patch: Partial<typeof addrFields>) => {
     const next = { ...addrFields, ...patch };
@@ -507,7 +513,7 @@ function BookFlow() {
       {
         '@type': 'Question',
         name: 'What gardening plans does GharKaMali offer?',
-        acceptedAnswer: { '@type': 'Answer', text: 'GharKaMali offers monthly subscription plans with a set number of visits and plant coverage, as well as one-time on-demand visits. Each plan includes professional plant care, and higher tiers add more visits, larger plant coverage, fertilizer, and priority support. See the Plans page for current options and pricing.' },
+        acceptedAnswer: { '@type': 'Answer', text: 'GharKaMali offers one-time gardener visits and a build-your-own monthly plant-care plan: choose how many plants you have, how many visits you want each month and your preferred visit day, and the price is worked out for your exact choices — from ₹1,199/month. Gardener availability is checked before you pay. See the Plans page for details.' },
       },
       {
         '@type': 'Question',
@@ -694,17 +700,19 @@ function BookFlow() {
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} style={{ paddingBottom: 40, borderTop: '1px solid var(--border-gold)', paddingTop: 32 }}>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 32 }}>
                       {plans.map(p => (
-                        <div key={p.id} onClick={() => setForm(f => ({ ...f, plan_id: p.id }))}
+                        <div key={p.id} onClick={() => (p.plan_type === 'subscription' ? router.push('/book/monthly') : setForm(f => ({ ...f, plan_id: p.id })))}
                           style={{ padding: 24, borderRadius: 24, border: `2.5px solid ${form.plan_id === p.id ? 'var(--forest)' : 'var(--border)'}`, cursor: 'pointer', background: form.plan_id === p.id ? 'rgba(3,65,26,0.03)' : '#fff', transition: 'all 0.3s' }}>
                           <h3 style={{ fontWeight: 700, fontSize: '1.2rem', color: 'var(--forest)', marginBottom: 6 }}>{p.name}</h3>
                           <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--forest)', marginBottom: 12 }}>
-                            ₹{p.plan_type !== 'subscription' && zone?.base_price != null ? zone.base_price : p.price}
+                            {pricePrefix(p) && <span style={{ fontSize: '0.85rem', opacity: 0.7, marginRight: 4 }}>{pricePrefix(p).trim()}</span>}
+                            ₹{p.plan_type !== 'subscription' && zone?.base_price != null ? zone.base_price : Math.round(Number(p.price) || 0).toLocaleString('en-IN')}
                             <span style={{ fontSize: '0.8rem', opacity: 0.6 }}>/{p.plan_type === 'subscription' ? 'mo' : 'visit'}</span>
                           </div>
                           {/* Description is cleaned of stale visit/plant counts; the real
                               coverage is shown authoritatively by the badge below (max_plants). */}
-                          <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--sage)', lineHeight: 1.4 }}>{cleanPlanDescription(p.description) || 'Professional botanical care.'}</div>
-                          {p.max_plants ? <div style={{ marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', fontWeight: 800, color: 'var(--forest)', background: 'rgba(3,65,26,0.07)', padding: '5px 11px', borderRadius: 99 }}>🌿 Includes up to {p.max_plants} plants</div> : null}
+                          <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--sage)', lineHeight: 1.4 }}>{(p.plan_type === 'subscription' && p.tagline) || cleanPlanDescription(p.description) || 'Professional botanical care.'}</div>
+                          {p.plan_type === 'subscription' ? <div style={{ marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', fontWeight: 800, color: 'var(--forest)', background: 'rgba(3,65,26,0.07)', padding: '5px 11px', borderRadius: 99 }}>{p.button_text && p.button_text !== 'Select' ? p.button_text : 'Build my plan'} →</div>
+                          : p.max_plants ? <div style={{ marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', fontWeight: 800, color: 'var(--forest)', background: 'rgba(3,65,26,0.07)', padding: '5px 11px', borderRadius: 99 }}>🌿 Includes up to {p.max_plants} plants</div> : null}
                         </div>
                       ))}
                     </div>

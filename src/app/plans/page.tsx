@@ -109,7 +109,7 @@ function PlanCarousel({ items }: { items: any[] }) {
                     </div>
                   ))}
                 </div>
-                <Link href={`/book/${planSlug(plan)}`} className={`btn ${isDark ? 'btn-gold' : 'btn-forest'}`} style={{ width: '100%', justifyContent: 'center', padding: '16px', fontSize: '0.9rem', fontWeight: 800, borderRadius: 18 }}>
+                <Link href={plan.plan_type === 'subscription' ? '/book/monthly' : `/book/${planSlug(plan)}`} className={`btn ${isDark ? 'btn-gold' : 'btn-forest'}`} style={{ width: '100%', justifyContent: 'center', padding: '16px', fontSize: '0.9rem', fontWeight: 800, borderRadius: 18 }}>
                   {plan.plan_type === 'subscription' ? 'Subscribe Now' : 'Book Now'}
                 </Link>
               </div>
@@ -216,7 +216,7 @@ function PlanCarousel({ items }: { items: any[] }) {
                       </div>
                     ))}
                   </div>
-                  <Link href={`/book/${planSlug(plan)}`} className={`btn ${isDark ? 'btn-gold' : 'btn-forest'}`} style={{ width: '100%', justifyContent: 'center', padding: '20px', fontSize: '1rem', fontWeight: 600, borderRadius: 24, marginTop: 'auto' }}>
+                  <Link href={plan.plan_type === 'subscription' ? '/book/monthly' : `/book/${planSlug(plan)}`} className={`btn ${isDark ? 'btn-gold' : 'btn-forest'}`} style={{ width: '100%', justifyContent: 'center', padding: '20px', fontSize: '1rem', fontWeight: 600, borderRadius: 24, marginTop: 'auto' }}>
                     {plan.plan_type === 'subscription' ? 'Subscribe Now' : 'Book Now'}
                   </Link>
                 </div>

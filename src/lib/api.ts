@@ -221,6 +221,69 @@ export const resumeSubscription = (id: number) =>
 export const selectSubscriptionDates = (id: number, dates: string[]) =>
   req(`/subscriptions/${id}/select-dates`, { method: 'POST', body: JSON.stringify({ dates }) });
 
+// ─── MONTHLY PLANS (plants × visits matrix — 3-step flow) ────────────────────
+// The server is the single pricing authority: the website only displays what
+// /options and /quote return and never computes monthly prices locally.
+export type MonthlyTier = {
+  plants: number;
+  compost_kg: number;
+  prices: Record<string, number>; // visits/month -> monthly price (pre-GST)
+  visit_options: number[];        // the only frequencies offered for this quantity
+};
+export type MonthlyOptions = {
+  matrix_version: number;
+  weekend_surcharge: number; // ₹ per weekend (Sat/Sun) visit
+  gst_rate: number;          // e.g. 0.18
+  tiers: MonthlyTier[];
+};
+export type MonthlyQuote = {
+  matrix_version: number;
+  plants: number;
+  compost_kg: number;
+  visits: number;
+  weekdays: string[];
+  start_date: string;
+  visit_dates: string[];
+  weekend_visits: number;
+  weekend_surcharge_per_visit: number;
+  weekend_surcharge: number;
+  base_price: number;
+  discount: number;
+  coupon: { id: number; code: string } | null;
+  gst_rate: number;
+  gst: number;
+  total: number;
+};
+
+export const getMonthlyOptions = (): Promise<MonthlyOptions> =>
+  req('/monthly-plans/options', { auth: false });
+
+export const quoteMonthlyPlan = (b: {
+  plants: number;
+  visits: number;
+  weekdays: string[];   // lowercase 3-letter names; one for 2/3/4 visits, two distinct for 8
+  start_date?: string;  // 'YYYY-MM-DD'
+  coupon_code?: string;
+}): Promise<MonthlyQuote> =>
+  req('/monthly-plans/quote', { method: 'POST', auth: false, body: JSON.stringify(b) });
+
+export const subscribeMonthlyPlan = (b: {
+  plants: number;
+  visits: number;
+  weekdays: string[];
+  start_date?: string;
+  coupon_code?: string;
+  geofence_id: number | null;
+  service_address: string;
+  service_latitude: number;
+  service_longitude: number;
+  flat_no?: string; building?: string; area?: string; landmark?: string;
+  city?: string; state?: string; pincode?: string;
+  payment_method?: string;
+  auto_renew?: boolean;
+}): Promise<{ subscription: any; quote: MonthlyQuote }> =>
+  req('/monthly-plans/subscribe', { method: 'POST', body: JSON.stringify(b) });
+
 // ─── ADDRESSES ─────────────────────────────────────────────────────────────────
 export const getMyAddresses = () => req('/addresses');
 export const addAddress = (b: any) => req('/addresses', { method: 'POST', body: JSON.stringify(b) });

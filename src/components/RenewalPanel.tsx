@@ -41,7 +41,9 @@ export function autopayLabel(a: AutopayView | null | undefined): string {
 const label: CSSProperties = { fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase', marginBottom: 4 };
 const value: CSSProperties = { fontSize: '0.9rem', fontWeight: 800, color: 'var(--forest)' };
 
-export default function RenewalPanel({ subscriptionId, compact = false }: { subscriptionId: number; compact?: boolean }) {
+// invoicesOnly: just the paid-renewal invoice list (for plans that have ended
+// or been cancelled — their past invoices must stay downloadable).
+export default function RenewalPanel({ subscriptionId, compact = false, invoicesOnly = false }: { subscriptionId: number; compact?: boolean; invoicesOnly?: boolean }) {
   const router = useRouter();
   const qc = useQueryClient();
   const [confirmOff, setConfirmOff] = useState(false);
@@ -56,6 +58,7 @@ export default function RenewalPanel({ subscriptionId, compact = false }: { subs
   });
 
   if (isError) return null; // 400 → plan doesn't auto-renew; hide.
+  if (invoicesOnly && (isLoading || !data)) return null;
   if (isLoading || !data) {
     return <div className="skeleton" style={{ height: compact ? 96 : 140, borderRadius: 20 }} />;
   }
@@ -109,6 +112,36 @@ export default function RenewalPanel({ subscriptionId, compact = false }: { subs
   const failed = r?.status === 'failed';
   const charging = r?.status === 'charging';
   const nextDates = (r?.visit_dates || []).filter(Boolean);
+
+  const invoiceList = (
+    <>
+      <div style={{ ...label, marginBottom: 8 }}>Renewal invoices</div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {history.map(h => (
+          <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--forest)' }}>
+                {fmtDay(h.period_start)} – {fmtDay(h.period_end)} · ₹{inr(h.amount)}
+              </div>
+              {h.invoice_number && <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--sage)' }}>{h.invoice_number}</div>}
+            </div>
+            <button type="button" onClick={() => downloadRenewalInvoice(h)} disabled={downloading === h.id} className="btn btn-outline btn-sm" style={{ padding: '6px 14px', fontSize: '0.75rem', opacity: downloading === h.id ? 0.6 : 1 }}>
+              {downloading === h.id ? 'Downloading…' : 'Download'}
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+
+  if (invoicesOnly) {
+    if (!history.length) return null;
+    return (
+      <div onClick={e => e.stopPropagation()} style={{ background: '#fff', border: '1.5px solid var(--border-gold)', borderRadius: 20, padding: '18px 22px', cursor: 'default' }}>
+        {invoiceList}
+      </div>
+    );
+  }
 
   return (
     <div onClick={e => e.stopPropagation()} style={{ background: '#fff', border: `1.5px solid ${failed ? 'rgba(220,38,38,0.35)' : 'var(--border-gold)'}`, borderRadius: 20, padding: compact ? '18px 20px' : '20px 22px', cursor: 'default' }}>
@@ -194,22 +227,7 @@ export default function RenewalPanel({ subscriptionId, compact = false }: { subs
       {/* Paid renewals → GST tax invoice per period */}
       {!compact && history.length > 0 && (
         <div style={{ borderTop: '1px dashed var(--border-mid)', paddingTop: 12, marginTop: data.auto_renew ? 12 : 0 }}>
-          <div style={{ ...label, marginBottom: 8 }}>Renewal invoices</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {history.map(h => (
-              <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--forest)' }}>
-                    {fmtDay(h.period_start)} – {fmtDay(h.period_end)} · ₹{inr(h.amount)}
-                  </div>
-                  {h.invoice_number && <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--sage)' }}>{h.invoice_number}</div>}
-                </div>
-                <button type="button" onClick={() => downloadRenewalInvoice(h)} disabled={downloading === h.id} className="btn btn-outline btn-sm" style={{ padding: '6px 14px', fontSize: '0.75rem', opacity: downloading === h.id ? 0.6 : 1 }}>
-                  {downloading === h.id ? 'Downloading…' : 'Download'}
-                </button>
-              </div>
-            ))}
-          </div>
+          {invoiceList}
         </div>
       )}
 

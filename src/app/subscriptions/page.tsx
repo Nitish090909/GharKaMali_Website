@@ -242,6 +242,12 @@ export default function SubscriptionsPage() {
                           <RenewalPanel subscriptionId={sub.id} />
                         </div>
                       )}
+                      {/* Ended / cancelled planner plans keep their renewal invoices */}
+                      {!isActive && snap && (
+                        <div style={{ width: '100%' }}>
+                          <RenewalPanel subscriptionId={sub.id} invoicesOnly />
+                        </div>
+                      )}
 
                       {/* Right: Actions */}
                       <div className="subs-action-row" style={{ display: 'flex', gap: 10, flexShrink: 0, marginTop: 16 }}>

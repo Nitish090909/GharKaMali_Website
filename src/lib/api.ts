@@ -18,10 +18,15 @@ export async function downloadInvoice(
   id: number | string,
   fallbackName = 'invoice.pdf',
 ): Promise<void> {
+  return downloadInvoiceAt(`/${kind}/${id}/invoice`, fallbackName);
+}
+
+/** Same download as above for an API-supplied path, e.g. a renewal's invoice_path ("/renewals/12/invoice"). */
+export async function downloadInvoiceAt(path: string, fallbackName = 'invoice.pdf'): Promise<void> {
   const headers: Record<string, string> = {};
   const t = getToken();
   if (t) headers['Authorization'] = `Bearer ${t}`;
-  const res = await fetch(`${API_BASE}/${kind}/${id}/invoice`, { headers });
+  const res = await fetch(`${API_BASE}${path.startsWith('/') ? path : `/${path}`}`, { headers });
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     throw new Error(j?.message || `Could not download invoice (${res.status})`);
@@ -343,6 +348,17 @@ export type RenewalStatus = {
   wallet_balance: number;
   shortfall: number;
   autopay: AutopayView | null;
+  history?: RenewalHistoryItem[]; // paid renewals, newest first (older backends omit it)
+};
+export type RenewalHistoryItem = {
+  id: number;
+  period_start: string;
+  period_end: string;
+  amount: number;
+  method: 'wallet' | 'autopay' | string;
+  paid_at: string | null;
+  invoice_number: string | null;
+  invoice_path: string | null; // "/renewals/<id>/invoice"
 };
 
 // Only for matrix plans (plan_snapshot set); others answer 400.

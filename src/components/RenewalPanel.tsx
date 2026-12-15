@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { getSubscriptionRenewal, setSubscriptionAutoRenew, renewSubscriptionNow, RenewalStatus, AutopayView } from '@/lib/api';
+import { getSubscriptionRenewal, setSubscriptionAutoRenew, renewSubscriptionNow, downloadInvoiceAt, RenewalStatus, RenewalHistoryItem, AutopayView } from '@/lib/api';
 
 const inr = (n: number) => Number(n ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const fmtDate = (iso?: string | null) => {
@@ -22,6 +22,11 @@ const dayBefore = (iso: string) => {
   const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
+};
+const fmtDay = (iso?: string | null) => {
+  if (!iso) return '';
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 };
 
 export function autopayLabel(a: AutopayView | null | undefined): string {
@@ -41,6 +46,7 @@ export default function RenewalPanel({ subscriptionId, compact = false }: { subs
   const qc = useQueryClient();
   const [confirmOff, setConfirmOff] = useState(false);
   const [busy, setBusy] = useState<'toggle' | 'pay' | null>(null);
+  const [downloading, setDownloading] = useState<number | null>(null);
 
   const { data, isLoading, isError } = useQuery<RenewalStatus>({
     queryKey: ['renewal', subscriptionId],
@@ -85,6 +91,17 @@ export default function RenewalPanel({ subscriptionId, compact = false }: { subs
     } finally { setBusy(null); }
   };
 
+  // Tax invoice for one paid renewal — same backend PDF download as bookings/orders.
+  const downloadRenewalInvoice = async (h: RenewalHistoryItem) => {
+    setDownloading(h.id);
+    try {
+      await downloadInvoiceAt(h.invoice_path || `/renewals/${h.id}/invoice`, `invoice-${h.invoice_number || `renewal-${h.id}`}.pdf`);
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not download the invoice. Please try again.');
+    } finally { setDownloading(null); }
+  };
+
+  const history = Array.isArray(data.history) ? data.history : [];
   const r = data.renewal;
   const amount = r?.amount ?? data.amount;
   const shortfall = Number(data.shortfall) || 0;
@@ -171,6 +188,28 @@ export default function RenewalPanel({ subscriptionId, compact = false }: { subs
           <Link href="/autopay" style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--forest)', textDecoration: 'underline' }}>
             {data.autopay ? 'Manage autopay' : 'Turn on autopay'}
           </Link>
+        </div>
+      )}
+
+      {/* Paid renewals → GST tax invoice per period */}
+      {!compact && history.length > 0 && (
+        <div style={{ borderTop: '1px dashed var(--border-mid)', paddingTop: 12, marginTop: data.auto_renew ? 12 : 0 }}>
+          <div style={{ ...label, marginBottom: 8 }}>Renewal invoices</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {history.map(h => (
+              <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--forest)' }}>
+                    {fmtDay(h.period_start)} – {fmtDay(h.period_end)} · ₹{inr(h.amount)}
+                  </div>
+                  {h.invoice_number && <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--sage)' }}>{h.invoice_number}</div>}
+                </div>
+                <button type="button" onClick={() => downloadRenewalInvoice(h)} disabled={downloading === h.id} className="btn btn-outline btn-sm" style={{ padding: '6px 14px', fontSize: '0.75rem', opacity: downloading === h.id ? 0.6 : 1 }}>
+                  {downloading === h.id ? 'Downloading…' : 'Download'}
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

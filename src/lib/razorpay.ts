@@ -1,5 +1,5 @@
 'use client';
-import { createRazorpayOrder, verifyRazorpayPayment, cancelRazorpayPayment, setupAutopay, verifyAutopay, AutopayView } from './api';
+import { createRazorpayOrder, verifyRazorpayPayment, cancelRazorpayPayment, setupAutopay, verifyAutopay, AutopayView, createTip, verifyTip, cancelTip, failTip } from './api';
 
 declare global {
   interface Window { Razorpay?: any }
@@ -34,7 +34,9 @@ export type RazorpayArgs = {
   use_wallet?: boolean;
 };
 
-export type RazorpayResult = { ok: boolean; cancelled?: boolean; message?: string };
+// code/data come from a refused order: PRICE_REVISION_PENDING (accept the new
+// price first) or SLOT_UNAVAILABLE (data.alternatives, data.booking_id).
+export type RazorpayResult = { ok: boolean; cancelled?: boolean; message?: string; code?: string; data?: any };
 
 // Opens Razorpay Checkout for the given target, then verifies the signature
 // server-side (which fulfills the payment). Resolves once done.
@@ -48,7 +50,7 @@ export async function payWithRazorpay(args: RazorpayArgs): Promise<RazorpayResul
   try {
     order = await createRazorpayOrder(args); // req() unwraps to the data object
   } catch (e: any) {
-    return { ok: false, message: e?.message || 'Could not start the payment.' };
+    return { ok: false, message: e?.message || 'Could not start the payment.', code: e?.data?.code, data: e?.data?.data };
   }
   // Wallet covered the whole amount — already paid and fulfilled server-side.
   if (order?.wallet_paid) {
@@ -145,6 +147,82 @@ export async function setupAutopayWithRazorpay(method: 'upi' | 'card'): Promise<
       },
     });
     rzp.on('payment.failed', (resp: any) => resolve({ ok: false, message: resp?.error?.description || 'Autopay setup failed' }));
+    rzp.open();
+  });
+}
+
+// ─── Online tip (Tip handoff, website flow) ──────────────────────────────────
+// POST /tips → Checkout (handler mode only) → POST /tips/verify. Dismissing
+// closes the attempt (/tips/cancel); a gateway failure is reported to
+// /tips/fail while the modal stays open so the customer can retry on the same
+// order. under_review = money received but held for a check (not a success).
+export type TipResult =
+  | { status: 'successful'; reference?: string; amount?: number; message?: string }
+  | { status: 'under_review' | 'already_paid' | 'cancelled' | 'failed' | 'error'; message?: string; data?: any };
+
+export async function payTipWithRazorpay(bookingId: number, amount: number, idempotencyKey: string): Promise<TipResult> {
+  const loaded = await loadCheckoutScript();
+  if (!loaded || !window.Razorpay) {
+    return { status: 'error', message: 'Could not load the payment gateway. Please check your connection and try again.' };
+  }
+
+  let order: any;
+  try {
+    order = await createTip({ booking_id: bookingId, amount, idempotency_key: idempotencyKey });
+  } catch (e: any) {
+    const code = e?.data?.code;
+    if (code === 'TIP_ALREADY_PAID') return { status: 'already_paid', message: e.message, data: e?.data?.data };
+    if (code === 'TIP_UNDER_REVIEW') return { status: 'under_review', message: e.message, data: e?.data?.data };
+    return { status: 'error', message: e?.message || 'Could not start the tip payment.' };
+  }
+  if (!order?.key_id || !order?.order_id) {
+    return { status: 'error', message: 'Payments are not configured. Please contact support.' };
+  }
+
+  return new Promise<TipResult>((resolve) => {
+    let settled = false;
+    const done = (r: TipResult) => { if (!settled) { settled = true; resolve(r); } };
+    const rzp = new window.Razorpay({
+      key: order.key_id,
+      order_id: order.order_id,
+      amount: order.amount,
+      currency: order.currency || 'INR',
+      name: order.name || 'GharKaMali',
+      description: order.description || 'Tip for your gardener',
+      prefill: order.prefill || {},
+      notes: order.notes || {},
+      theme: { color: '#03411a' },
+      handler: async (resp: any) => {
+        try {
+          const v: any = await verifyTip({
+            razorpay_order_id: resp.razorpay_order_id,
+            razorpay_payment_id: resp.razorpay_payment_id,
+            razorpay_signature: resp.razorpay_signature,
+          });
+          done({ status: 'successful', reference: v?.reference, amount: v?.amount });
+        } catch (e: any) {
+          const code = e?.data?.code;
+          if (code === 'TIP_UNDER_REVIEW') done({ status: 'under_review', message: e.message });
+          else if (code === 'TIP_PAYMENT_FAILED') done({ status: 'failed', message: e.message });
+          else done({ status: 'error', message: e?.message || 'We could not confirm your tip yet. If money was taken, it will show here shortly.' });
+        }
+      },
+      modal: {
+        ondismiss: () => {
+          if (settled) return;
+          cancelTip(order.order_id).catch(() => {});
+          done({ status: 'cancelled', message: 'Tip cancelled — no money was taken.' });
+        },
+      },
+    });
+    rzp.on('payment.failed', (resp: any) => {
+      failTip({
+        razorpay_order_id: order.order_id,
+        razorpay_payment_id: resp?.error?.metadata?.payment_id,
+        error: resp?.error,
+      }).catch(() => {});
+      // The modal stays open: the customer may retry on the same order.
+    });
     rzp.open();
   });
 }

@@ -26,7 +26,20 @@ export interface CartItem {
     plant_count?: number;
     vermicompost_kg?: number | null;
     addons?: { addon_id: number; quantity: number }[];
+    // One-time visits: store items, catalogue service and the address parts
+    // the server uses for pincode → zone resolution.
+    products?: { product_id: number; quantity: number }[];
+    service_type?: string;
+    flat_no?: string;
+    building?: string;
+    area?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+    locality?: string;
+    customer_notes?: string;
     notes?: string;
+    // Server quote total at the time it was added; sent back as expected_total.
     price?: number;
     auto_renew?: boolean;
     preferred_gardener_id?: number;

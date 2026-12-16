@@ -304,25 +304,39 @@ export default function CartDrawer() {
               ...(svc.bookingDetails?.coupon_code ? { coupon_code: svc.bookingDetails.coupon_code } : {}),
             });
           } else {
+            const bd = svc.bookingDetails || {};
+            // The server prices the visit again; expected_total is the quote the
+            // customer saw, so a moved price comes back as 409 PRICE_CHANGED.
             res = await createBooking({
-              plan_id: svc.bookingDetails?.plan_id,
-              geofence_id: svc.bookingDetails?.geofence_id || svc.bookingDetails?.zone_id!,
-              scheduled_date: svc.bookingDetails?.scheduled_date!,
-              scheduled_time: svc.bookingDetails?.scheduled_time,
-              service_address: svc.bookingDetails?.service_address || finalAddress,
+              geofence_id: bd.geofence_id || bd.zone_id!,
+              scheduled_date: bd.scheduled_date!,
+              scheduled_time: bd.scheduled_time,
+              service_address: bd.service_address || finalAddress,
               service_latitude: svcLat,
               service_longitude: svcLng,
-              plant_count: svc.bookingDetails?.plant_count || 1,
-              vermicompost_kg: svc.bookingDetails?.vermicompost_kg || undefined,
-              preferred_gardener_id: svc.bookingDetails?.preferred_gardener_id || null,
-              customer_notes: svc.bookingDetails?.notes || 'Booked via cart',
-              addon_ids: svc.bookingDetails?.addons || [],
-              addons: svc.bookingDetails?.addons || [],
-              total_amount: svc.bookingDetails?.price,
-              ...(svc.bookingDetails?.coupon_code ? { coupon_code: svc.bookingDetails.coupon_code } : {}),
+              flat_no: bd.flat_no, building: bd.building, area: bd.area,
+              city: bd.city, state: bd.state, pincode: bd.pincode,
+              ...(bd.locality ? { locality: bd.locality } : {}),
+              plant_count: bd.plant_count || 1,
+              vermicompost_kg: bd.vermicompost_kg || undefined,
+              preferred_gardener_id: bd.preferred_gardener_id || null,
+              customer_notes: bd.notes || bd.customer_notes || 'Booked via cart',
+              addons: bd.addons || [],
+              products: bd.products || [],
+              ...(bd.service_type ? { service_type: bd.service_type } : {}),
+              ...(bd.coupon_code ? { coupon_code: bd.coupon_code } : {}),
+              ...(bd.price ? { expected_total: bd.price } : {}),
+            }).catch((err: any) => {
+              const fresh = err?.data?.code === 'PRICE_CHANGED' ? Number(err?.data?.data?.total) : NaN;
+              if (Number.isFinite(fresh) && fresh > 0) {
+                // Keep the cart honest: show the server's new total, let the customer re-confirm.
+                useCart.setState(s => ({
+                  items: s.items.map(i => i === svc ? { ...i, price: fresh, mrp: fresh, bookingDetails: { ...i.bookingDetails, price: fresh } } : i),
+                }));
+                throw new Error(`The price of "${svc.name}" changed to ₹${fresh.toLocaleString('en-IN')}. Please review your cart and check out again.`);
+              }
+              throw err;
             });
-            // Add-ons are already handled by createBooking (addons in payload → total + rows).
-            // Calling addBookingAddons here would duplicate them and double-charge.
           }
           bookingResponses.push(res);
           if (res?.id) fulfill.push({ type: isSub ? 'subscription' : 'booking', id: res.id });

@@ -128,35 +128,120 @@ export const checkServiceability = (lat: number, lng: number) =>
 export const getPlans = () => req('/plans', { auth: false });
 export const getAddons = () => req('/addons', { auth: false });
 
-// One-time service pricing for a zone: base price (first 10 plants),
-// progressive per-plant interval rates, vermicompost prices and active
-// surcharges. Beyond max_plants there is no auto price — custom quote only.
-// The server recomputes the final amount when the booking is created.
-export const getOneTimePricing = (geofence_id: number) =>
-  req(`/pricing/one-time${qs({ geofence_id })}`, { auth: false });
+// ─── ONE-TIME PRICING (server is the only pricing authority) ─────────────────
+// The website never computes a one-time price. It shows the zone's slab table
+// from GET /pricing/one-time and the lines / GST / total from the quote
+// endpoint, and sends that total back as expected_total when booking.
+export type PriceSlab = { min: number; max: number; price: number };
+export type StandaloneService = {
+  service_type: string; name: string; addon_id: number;
+  price: number; addon_price: number; description: string | null; terms: string | null;
+};
+export type OneTimePricing = {
+  zone: { id: number; name: string; city?: string; source?: string | null };
+  pricing_model: 'slab';
+  slabs: PriceSlab[];
+  min_plants: number;
+  default_plants: number;
+  max_plants: number;          // above this → custom quote
+  vermicompost: { kg: number; price: number }[];
+  vermicompost_gst_rate: number;
+  surcharges: { id: number; name: string; reason?: string | null; type: string; value: number; starts_on?: string | null; ends_on?: string | null }[];
+  coupon_pre_tax: boolean;
+  standalone_services: StandaloneService[];
+};
+export type QuoteLine = {
+  kind: 'service' | 'vermicompost' | 'addon' | 'surcharge' | 'product' | string;
+  ref: any; description: string; hsn?: string; unit?: string;
+  qty: number; unit_price: number; gross: number;
+  discount: number; taxable: number; gst_rate: number; gst: number; total: number;
+};
+export type OneTimeQuote = {
+  custom_quote: false;
+  plants: number;
+  service_type: string | null;
+  pricing_mode: 'plant_slab' | 'catalogue';
+  service: { amount: number; plants: number; slab: PriceSlab | null; description: string };
+  vermicompost: { kg: number; amount: number; gst_rate: number } | null;
+  addons: { addon_id: number; name: string; unit_price: number; quantity: number; line_total: number; gst_rate: number }[];
+  products: { product_id: number; name: string; unit_price: number; quantity: number; line_total: number; gst_rate: number }[];
+  surcharges: { key: string; name: string; reason?: string | null; amount: number; basis?: string }[];
+  subtotal: number;
+  coupon_base: number;
+  discount_amount: number;
+  coupon_code: string | null;
+  coupon_error?: string;
+  taxable_total: number;
+  gst_breakup: { rate: number; taxable: number; amount: number }[];
+  gst_amount: number;
+  total: number;
+  lines: QuoteLine[];
+  zone: { id: number; name: string; city?: string; source?: string | null };
+};
+export type CustomQuoteAnswer = { custom_quote: true; max_plants: number; plants: number; message?: string };
+
+// Where the visit is: the server resolves the zone from the pincode first,
+// then the map pin, then the zone the client picked.
+export type ZoneHint = {
+  geofence_id?: number | null; pincode?: string; locality?: string; lat?: number; lng?: number;
+};
+
+export const getOneTimePricing = (where: ZoneHint): Promise<OneTimePricing> =>
+  req(`/pricing/one-time${qs(where)}`, { auth: false });
+
+export type QuoteRequest = ZoneHint & {
+  plant_count: number;
+  vermicompost_kg?: number | null;
+  scheduled_date?: string;
+  addons?: { addon_id: number; quantity: number }[];
+  products?: { product_id: number; quantity: number }[];
+  service_type?: string;
+  coupon_code?: string;
+};
+export const quoteOneTime = (b: QuoteRequest): Promise<OneTimeQuote | CustomQuoteAnswer> =>
+  req('/pricing/one-time/quote', { method: 'POST', auth: false, body: JSON.stringify(b) });
+
+// More than max_plants: recorded as a sales lead. Logged-in customers may omit name/phone.
+export const requestCustomQuote = (b: {
+  plant_count: number; name?: string; phone?: string; address?: string; pincode?: string;
+  geofence_id?: number | null; notes?: string; city?: string;
+}) => req('/pricing/one-time/custom-quote', { method: 'POST', body: JSON.stringify({ ...b, source: 'website' }), envelope: true });
+
+export type PincodeCheck = {
+  pincode: string; serviceable: boolean; mapped: boolean; ambiguous: boolean;
+  zone: { id: number; name: string; city?: string } | null;
+  candidates: { id: number; name: string; city?: string; localities: string[] }[];
+  message: string | null;
+};
+export const checkPincode = (pincode: string, locality?: string): Promise<PincodeCheck> =>
+  req(`/serviceability/pincode/${encodeURIComponent(pincode)}${qs({ locality })}`, { auth: false });
+
 export const getFaqs = () => req('/faqs', { auth: false });
 
 export const getPreviousGardeners = () => req('/bookings/previous-gardeners');
-export const checkGardenerAvailability = (date: string, gardenerId?: number, zoneId?: number) =>
-  req(`/bookings/check-availability${qs({ date, gardener_id: gardenerId, geofence_id: zoneId })}`, { auth: false });
+export const checkGardenerAvailability = (date: string, opts: { gardenerId?: number; zoneId?: number; lat?: number; lng?: number } = {}) =>
+  req(`/bookings/check-availability${qs({ date, gardener_id: opts.gardenerId, geofence_id: opts.zoneId, lat: opts.lat, lng: opts.lng })}`, { auth: false });
 
-// Instant booking availability — checks the configured ETA and whether any
-// gardener in the zone is free to start "right now".
-export const checkInstantAvailability = (zoneId: number) =>
-  req(`/bookings/instant-availability${qs({ geofence_id: zoneId })}`, { auth: false });
+// 409 SLOT_UNAVAILABLE from POST /bookings, /payments/razorpay/order and
+// /payments/reschedule carries these.
+export type SlotAlternatives = { times: string[]; dates: string[] };
 
 // ─── BOOKINGS (customer) ──────────────────────────────────────────────────────
+// Errors (ApiError.data.code): CUSTOM_QUOTE, ZONE_NOT_SERVICEABLE, ZONE_AMBIGUOUS,
+// ADDON_UNAVAILABLE, SERVICE_UNAVAILABLE, OUT_OF_STOCK, PRODUCT_UNAVAILABLE,
+// PRODUCT_NOT_IN_ZONE, COUPON_INVALID, PRICE_CHANGED (data = fresh quote),
+// SLOT_UNAVAILABLE (data.alternatives).
 export const createBooking = (b: {
-  plan_id?: number;
-  geofence_id: number; scheduled_date?: string; scheduled_time?: string;
+  geofence_id: number; scheduled_date: string; scheduled_time?: string;
   service_address: string; service_latitude: number; service_longitude: number;
-  plant_count?: number; preferred_gardener_id?: number; customer_notes?: string;
+  flat_no?: string; building?: string; area?: string; landmark?: string;
+  city?: string; state?: string; pincode?: string; locality?: string;
+  plant_count?: number; preferred_gardener_id?: number | null; customer_notes?: string;
   addons?: { addon_id: number; quantity: number }[];
-  addon_ids?: { addon_id: number; quantity: number }[];
-  total_amount?: number;
-  is_instant?: boolean;
+  products?: { product_id: number; quantity: number }[];
+  service_type?: string;
   coupon_code?: string;
-  vermicompost_kg?: number;   // optional one-time add-on: 1 / 5 / 10 kg
+  vermicompost_kg?: number;   // optional one-time add-on pack size
   expected_total?: number;    // total shown to the customer; server answers 409 PRICE_CHANGED if it differs
 }) => req('/bookings', { method: 'POST', body: JSON.stringify(b) });
 
@@ -169,16 +254,88 @@ export const getBooking = (id: number) => req(`/bookings/${id}`);
 export const cancelBooking = (booking_id: number, reason?: string) =>
   req('/bookings/cancel', { method: 'POST', body: JSON.stringify({ booking_id, ...(reason ? { reason } : {}) }) });
 
-// Rate = POST /bookings/rate with body
-export const rateBooking = (booking_id: number, rating: number, review?: string, geofence_id?: number) =>
-  req('/bookings/rate', { method: 'POST', body: JSON.stringify({ booking_id, rating, geofence_id, ...(review ? { review } : {}) }) });
+// Rate = POST /bookings/rate with body. Optional reason tags (visit report spec §12).
+export const RATING_TAGS: { key: string; label: string }[] = [
+  { key: 'quality', label: 'Quality of work' },
+  { key: 'punctuality', label: 'Punctuality' },
+  { key: 'behaviour', label: 'Behaviour' },
+  { key: 'cleanliness', label: 'Cleanliness' },
+  { key: 'work_not_completed', label: 'Work not completed' },
+  { key: 'other', label: 'Other' },
+];
+export const rateBooking = (booking_id: number, rating: number, review?: string, tags?: string[]) =>
+  req('/bookings/rate', { method: 'POST', body: JSON.stringify({ booking_id, rating, ...(review ? { review } : {}), ...(tags?.length ? { tags } : {}) }) });
 
 export const trackBooking = (booking_id: number) =>
   req(`/bookings/track/${booking_id}`);
 
-// Reschedule = POST /payments/reschedule
-export const rescheduleBooking = (booking_id: number, new_date: string, new_time?: string) =>
+// Reschedule = POST /payments/reschedule. Only pending/assigned visits, not to a
+// past date. Success data says whether the assigned gardener kept the job;
+// 409 SLOT_UNAVAILABLE carries data.alternatives.
+export type RescheduleResult = {
+  scheduled_date: string; scheduled_time: string;
+  gardener_kept: boolean; released_gardener_id: number | null; redispatched: boolean;
+};
+export const rescheduleBooking = (booking_id: number, new_date: string, new_time?: string): Promise<RescheduleResult> =>
   req('/payments/reschedule', { method: 'POST', body: JSON.stringify({ booking_id, new_date, ...(new_time ? { new_time } : {}) }) });
+
+// ─── PRICE REVISION (admin changed a surcharge on an unpaid booking) ─────────
+export type PriceRevision = {
+  status: 'pending' | 'accepted' | 'declined' | 'none' | string;
+  before_total?: number;
+  after_total?: number;
+  surcharges_before?: { name: string; amount: number; reason?: string | null }[];
+  surcharges_after?: { name: string; amount: number; reason?: string | null }[];
+  lines?: QuoteLine[] | null;
+  proposed_at?: string;
+};
+export const getPriceRevision = (bookingId: number): Promise<PriceRevision> =>
+  req(`/bookings/${bookingId}/price-revision`);
+// 409 PRICE_CHANGED (data.after_total) if the revision moved since it was shown.
+export const acceptPriceRevision = (bookingId: number, expected_total: number) =>
+  req(`/bookings/${bookingId}/price-revision/accept`, { method: 'POST', body: JSON.stringify({ expected_total }), envelope: true });
+export const declinePriceRevision = (bookingId: number) =>
+  req(`/bookings/${bookingId}/price-revision/decline`, { method: 'POST', envelope: true });
+
+// ─── VISIT REPORT, CONFIRMATION, HISTORY ─────────────────────────────────────
+export const getVisitReport = (bookingId: number) => req(`/visits/${bookingId}/report`);
+export const confirmVisit = (bookingId: number, action: 'confirm' | 'dispute', note?: string) =>
+  req(`/visits/${bookingId}/confirmation`, { method: 'POST', body: JSON.stringify({ action, ...(note ? { note } : {}) }), envelope: true });
+export const getVisitHistory = () => req('/visits/history');
+
+// ─── CUSTOMER REQUESTS (flowers, pots, repotting … raised on or off a visit) ─
+export const REQUEST_CATEGORIES: { key: string; label: string }[] = [
+  { key: 'flowers', label: 'Flowers' },
+  { key: 'pots_planters', label: 'Pots & planters' },
+  { key: 'plant_stands', label: 'Plant stands' },
+  { key: 'new_plants', label: 'New plants' },
+  { key: 'soil_compost', label: 'Soil & compost' },
+  { key: 'repotting', label: 'Repotting' },
+  { key: 'pest_control', label: 'Pest control treatment' },
+  { key: 'garden_lawn_work', label: 'Garden / lawn work' },
+  { key: 'balcony_terrace_setup', label: 'Balcony / terrace setup' },
+  { key: 'other', label: 'Other' },
+];
+export const getCustomerRequests = () => req('/customer-requests');
+export const createCustomerRequest = (b: { category: string; details?: string; booking_id?: number }) =>
+  req('/customer-requests', { method: 'POST', body: JSON.stringify(b), envelope: true });
+export const respondToRequestQuote = (id: number, action: 'approve' | 'reject') =>
+  req(`/customer-requests/${id}/respond`, { method: 'POST', body: JSON.stringify({ action }), envelope: true });
+
+// ─── ONLINE TIPS (Razorpay checkout; paid to the gardener on the monthly statement)
+export type TipConfig = { suggested: number[]; min: number; max: number; pending_expiry_minutes?: number };
+export const getTipConfig = (): Promise<TipConfig> => req('/tips/config', { auth: false });
+// 409 TIP_ALREADY_PAID | TIP_UNDER_REVIEW | TIP_ATTEMPT_CLOSED | IDEMPOTENCY_KEY_REUSED
+export const createTip = (b: { booking_id: number; amount: number; idempotency_key?: string }) =>
+  req('/tips', { method: 'POST', body: JSON.stringify(b) });
+// 409 TIP_UNDER_REVIEW | TIP_NOT_CREDITED, 400 TIP_PAYMENT_FAILED
+export const verifyTip = (b: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
+  req('/tips/verify', { method: 'POST', body: JSON.stringify(b) });
+export const cancelTip = (razorpay_order_id: string) =>
+  req('/tips/cancel', { method: 'POST', body: JSON.stringify({ razorpay_order_id }) });
+export const failTip = (b: { razorpay_order_id: string; razorpay_payment_id?: string; error?: any }) =>
+  req('/tips/fail', { method: 'POST', body: JSON.stringify(b) });
+export const getTip = (tipId: number) => req(`/tips/${tipId}`);
 
 // Time-extension addon (on-demand only). Reads zone-configured block size + price.
 export const getTimeAddons = (booking_id: number) =>
@@ -188,12 +345,6 @@ export const requestTimeAddon = (booking_id: number, blocks: number = 1) =>
   req(`/bookings/${booking_id}/time-addon`, {
     method: 'POST',
     body: JSON.stringify({ blocks }),
-  });
-
-export const addBookingAddons = (id: number, addons: { addon_id: number; quantity: number }[]) =>
-  req(`/bookings/${id}/addons`, {
-    method: 'POST',
-    body: JSON.stringify({ addon_ids: addons }),
   });
 
 // ─── SUBSCRIPTIONS ────────────────────────────────────────────────────────────
@@ -686,12 +837,3 @@ export const getSetting = (key: string) => req(`/settings/${key}`, { auth: false
 // { paused: boolean, message: string } — while paused the backend 503s all new
 // bookings, subscriptions and shop orders.
 export const getOperationsStatus = () => req('/operations-status', { auth: false });
-
-// ─── TIP GARDENER ─────────────────────────────────────────────────────────────
-export const tipGardener = (bookingId: number, amount: number, geofence_id?: number) =>
-  req(`/bookings/${bookingId}/tip`, { method: 'POST', body: JSON.stringify({ amount, geofence_id }) });
-
-// ─── GARDENER WITHDRAWAL ──────────────────────────────────────────────────────
-export const requestWithdrawal = (amount: number, geofence_id?: number) =>
-  req('/gardener/withdraw', { method: 'POST', body: JSON.stringify({ amount, geofence_id }) });
-export const getMyWithdrawals = () => req('/gardener/withdrawals');

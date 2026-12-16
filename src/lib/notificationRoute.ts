@@ -15,9 +15,25 @@ export function notificationKind(n: any): string {
   return String(notificationData(n).type || '');
 }
 
-// null → not clickable (e.g. customer_request: the website has no requests page).
+// null → not clickable.
 export function notificationHref(n: any): string | null {
   const data = notificationData(n);
+  const bookingId = Number(data.booking_id) || 0;
+  // Price revision push: data { booking_id, price_revision: true } (no type).
+  if (bookingId && (data.price_revision === true || data.price_revision === 'true')) {
+    return `/bookings/${bookingId}/price-revision`;
+  }
+  switch (data.type) {
+    case 'customer_request':
+      return '/requests';
+    case 'visit_due_soon':
+      return '/care-history';
+    // dispatch_*, gardener_assigned, customer_no_show, visit_started,
+    // visit_report, visit_follow_up … all point at the booking.
+    default:
+      if (bookingId) return `/bookings/${bookingId}`;
+      break;
+  }
   switch (data.type) {
     case 'wallet_recharge': {
       const amt = Math.ceil(Number(data.amount_needed) || 0);

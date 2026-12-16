@@ -26,10 +26,11 @@ const STATUS_STYLES: Record<string,[string,string]> = {
   completed:   ['#DCFCE7','#16A34A'],
   cancelled:   ['#F3F4F6','#4B5563'],
   failed:      ['#FEE2E2','#DC2626'],
+  customer_no_show: ['#FFEDD5','#9A3412'],
 };
 function StatusPill({ s }: { s: string }) {
   const [bg, color] = STATUS_STYLES[s] ?? ['#F3F4F6','#4B5563'];
-  return <span style={{ padding:'4px 12px', borderRadius:99, fontSize:'0.7rem', fontWeight:800, textTransform:'uppercase', letterSpacing:'0.06em', background:bg, color, whiteSpace:'nowrap', border: `1px solid ${color}40` }}>{s.replace(/_/g,' ')}</span>;
+  return <span style={{ padding:'4px 12px', borderRadius:99, fontSize:'0.7rem', fontWeight:800, textTransform:'uppercase', letterSpacing:'0.06em', background:bg, color, whiteSpace:'nowrap', border: `1px solid ${color}40` }}>{s === 'customer_no_show' ? 'Customer not available' : s.replace(/_/g,' ')}</span>;
 }
 
 export default function BookingsPage() {
@@ -67,6 +68,10 @@ export default function BookingsPage() {
               <div>
                 <p className="overline" style={{ color:'var(--sage)', marginBottom:10 }}>MY ACCOUNT</p>
                 <h1 style={{ fontFamily:'var(--font-display)', fontSize:'clamp(2rem,4vw,2.8rem)', fontWeight:900, color:'var(--forest)', letterSpacing:'-0.02em', margin:0 }}>My Bookings</h1>
+                <div style={{ display:'flex', gap:16, marginTop:10, fontSize:'0.85rem', fontWeight:700 }}>
+                  <Link href="/care-history" style={{ color:'var(--forest)' }}>Plant care history →</Link>
+                  <Link href="/requests" style={{ color:'var(--forest)' }}>My requests →</Link>
+                </div>
               </div>
               <Link href="/book" className="btn btn-primary" style={{ display:'flex', alignItems:'center', gap:7, padding: '16px 28px', fontSize: '1rem', boxShadow: 'var(--sh-md)' }}>
                 <IcPlus /> New Booking
@@ -147,6 +152,8 @@ export default function BookingsPage() {
                           {b.scheduled_time && ` at ${b.scheduled_time}`}
                         </span>
                       )}
+                      {b.tip_status === 'successful' && <span style={{ color: '#16a34a' }}>Tipped ₹{Number(b.tip_amount || 0).toLocaleString('en-IN')}</span>}
+                      {b.tip_status === 'under_review' && <span style={{ color: '#b45309' }}>Tip being confirmed</span>}
                     </div>
                   </div>
 

@@ -7,10 +7,14 @@ import toast from 'react-hot-toast';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { useAuth } from '@/store/auth';
-import { getBooking, cancelBooking, rateBooking, rescheduleBooking, getTimeAddons, requestTimeAddon, downloadInvoice } from '@/lib/api';
+import {
+  getBooking, cancelBooking, rateBooking, rescheduleBooking, getTimeAddons, requestTimeAddon, downloadInvoice,
+  RATING_TAGS, REQUEST_CATEGORIES, createCustomerRequest, SlotAlternatives,
+} from '@/lib/api';
 import { payWithRazorpay } from '@/lib/razorpay';
 import WalletPayToggle from '@/components/WalletPayToggle';
-import { bookingLines } from '@/lib/oneTimePricing';
+import VisitReport from '@/components/VisitReport';
+import TipGardener from '@/components/TipGardener';
 import { gardenerNotesOf } from '@/lib/gardenerNotes';
 
 /* ─── Icons ──────────────────────────────────────────────────────────────────── */
@@ -47,10 +51,23 @@ function StatusPill({ s }: { s: string }) {
     completed: ['#DCFCE7', '#16A34A'],
     cancelled: ['#F3F4F6', '#4B5563'],
     failed: ['#FEE2E2', '#991B1B'],
+    customer_no_show: ['#FFEDD5', '#9A3412'],
   };
+  const LABEL: Record<string, string> = { customer_no_show: 'Customer not available', failed: 'Not completed' };
   const [bg, color] = MAP[s] ?? ['#F3F4F6', '#4B5563'];
-  return <span style={{ display: 'inline-flex', padding: '5px 16px', borderRadius: 99, fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', background: bg, color, border: `1px solid ${color}30` }}>{s.replace(/_/g, ' ')}</span>;
+  return <span style={{ display: 'inline-flex', padding: '5px 16px', borderRadius: 99, fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', background: bg, color, border: `1px solid ${color}30` }}>{LABEL[s] ?? s.replace(/_/g, ' ')}</span>;
 }
+
+const inr = (n: any) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const fmtYmd = (ymd: string) => {
+  const d = new Date(`${ymd}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? ymd : d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+};
+const parseSnap = (raw: any) => {
+  if (!raw) return null;
+  if (typeof raw === 'object') return raw;
+  try { return JSON.parse(raw); } catch { return null; }
+};
 
 function StarRating({ value, onChange }: { value: number; onChange: (n: number) => void }) {
   const [hover, setHover] = useState(0);
@@ -92,8 +109,17 @@ export default function BookingDetailPage() {
   const [newTime, setNewTime] = useState('09:00');
   const [paying, setPaying] = useState(false);
   const [useWallet, setUseWallet] = useState(false);
+  const [ratingTags, setRatingTags] = useState<string[]>([]);
+  const [slotAlts, setSlotAlts] = useState<SlotAlternatives | null>(null);
+  const [showRequest, setShowRequest] = useState(false);
+  const [reqCategory, setReqCategory] = useState('');
+  const [reqDetails, setReqDetails] = useState('');
 
   useEffect(() => { if (!isLoading && !isAuthenticated) router.replace('/login'); }, [isAuthenticated, isLoading]);
+  // /bookings/:id?reschedule=1 — sent here when the slot filled up before payment.
+  useEffect(() => {
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('reschedule') === '1') setShowReschedule(true);
+  }, []);
 
   const { data, isLoading: bLoading, refetch } = useQuery({
     queryKey: ['booking', id],
@@ -106,7 +132,7 @@ export default function BookingDetailPage() {
   const statusIdx = STATUS_ORDER.indexOf(status);
 
   const rateMut = useMutation({
-    mutationFn: () => rateBooking(parseInt(id), rating, review, booking.geofence_id),
+    mutationFn: () => rateBooking(parseInt(id), rating, review.trim() || undefined, ratingTags),
     onSuccess: () => { toast.success('Thank you for your feedback! 🌟'); setShowRating(false); qc.invalidateQueries({ queryKey: ['booking', id] }); },
     onError: (e: any) => toast.error(e.message),
   });
@@ -144,8 +170,24 @@ export default function BookingDetailPage() {
 
   const rescheduleMut = useMutation({
     mutationFn: () => rescheduleBooking(parseInt(id), newDate, newTime),
-    onSuccess: () => { toast.success('Booking rescheduled! 📅'); setShowReschedule(false); refetch(); },
-    onError: (e: any) => toast.error(e.message),
+    onSuccess: (res) => {
+      const when = `${fmtYmd(res?.scheduled_date || newDate)} at ${res?.scheduled_time || newTime}`;
+      toast.success(
+        res?.gardener_kept ? `Moved to ${when}. Your gardener stays the same.`
+          : res?.redispatched ? `Moved to ${when}. We're finding a gardener for the new time.`
+          : `Moved to ${when}.`,
+        { duration: 6000 },
+      );
+      setSlotAlts(null);
+      setShowReschedule(false);
+      refetch();
+    },
+    onError: (e: any) => {
+      if (e?.data?.code === 'SLOT_UNAVAILABLE') {
+        setSlotAlts(e.data?.data?.alternatives || { times: [], dates: [] });
+        toast.error(e.message || 'No gardener is free at that time.');
+      } else toast.error(e.message);
+    },
   });
 
   const handlePayment = async () => {
@@ -153,6 +195,15 @@ export default function BookingDetailPage() {
     try {
       const pay = await payWithRazorpay({ type: 'booking', booking_id: booking.id, use_wallet: useWallet });
       if (pay.ok) toast.success('✅ Payment successful!');
+      else if (pay.code === 'PRICE_REVISION_PENDING') {
+        toast('The price of this booking was updated. Please review it first.', { icon: 'ℹ️' });
+        router.push(`/bookings/${booking.id}/price-revision`);
+        return;
+      } else if (pay.code === 'SLOT_UNAVAILABLE') {
+        setSlotAlts(pay.data?.alternatives || { times: [], dates: [] });
+        setShowReschedule(true);
+        toast.error(pay.message || 'That slot is no longer available. Please pick another time.');
+      }
       else if (pay.cancelled) toast('Payment cancelled — booking cancelled.', { icon: '⚠️' });
       else toast.error(pay.message || 'Payment failed');
       refetch(); // reflect the updated (paid or cancelled) state
@@ -161,7 +212,18 @@ export default function BookingDetailPage() {
     }
   };
 
-  const minDate = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().split('T')[0]; };
+  const requestMut = useMutation({
+    mutationFn: () => createCustomerRequest({ category: reqCategory, details: reqDetails.trim() || undefined, booking_id: parseInt(id) }),
+    onSuccess: (res: any) => {
+      toast.success(res?.message || 'Request sent. Our team will get back to you.');
+      setShowRequest(false); setReqCategory(''); setReqDetails('');
+      qc.invalidateQueries({ queryKey: ['visit-report', parseInt(id)] });
+      qc.invalidateQueries({ queryKey: ['customer-requests'] });
+    },
+    onError: (e: any) => toast.error(e?.message || 'Could not send your request'),
+  });
+
+  const minDate = () => { const d = new Date(); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
   if (isLoading || bLoading) return (
     <>
@@ -197,6 +259,16 @@ export default function BookingDetailPage() {
   const customerNotes: string | null = typeof booking.customer_notes === 'string'
     && booking.customer_notes.trim() && booking.customer_notes.trim() !== 'Booked via cart'
     ? booking.customer_notes.trim() : null;
+  const revisionPending = booking.price_revision?.status === 'pending';
+  const isOneTime = booking.booking_type !== 'subscription';
+  // Server-priced lines stored at booking time (pricing snapshot v2). Used only
+  // while its total still matches the booking (a later revision re-prices it).
+  const snap = parseSnap(booking.pricing_snapshot);
+  const snapLines: any[] = snap?.version >= 2 && Array.isArray(snap.lines)
+    && Math.abs(Number(snap.total) - Number(booking.total_amount)) < 0.01 ? snap.lines : [];
+  const products: any[] = Array.isArray(booking.products) ? booking.products : [];
+  const showVisitReport = ['completed', 'failed', 'customer_no_show', 'in_progress'].includes(status);
+  const canTip = status === 'completed' && !!booking.gardener;
 
   return (
     <>
@@ -241,6 +313,25 @@ export default function BookingDetailPage() {
           <div className="booking-detail-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 24, alignItems: 'start' }}>
             {/* Left */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {revisionPending && (
+                <div style={{ background: '#fff8e1', border: '1.5px solid #f5c842', borderRadius: 24, padding: '20px 24px' }}>
+                  <div style={{ fontWeight: 800, color: '#7a5c00', marginBottom: 6 }}>The price of this booking has been updated</div>
+                  <div style={{ fontSize: '0.88rem', color: '#7a5c00', lineHeight: 1.6, marginBottom: 12 }}>
+                    {booking.price_revision?.before_total != null && booking.price_revision?.after_total != null
+                      ? <>From {inr(booking.price_revision.before_total)} to <strong>{inr(booking.price_revision.after_total)}</strong>. </>
+                      : null}
+                    Please accept or decline the new price before paying.
+                  </div>
+                  <Link href={`/bookings/${booking.id}/price-revision`} className="btn btn-forest btn-sm">Review new price</Link>
+                </div>
+              )}
+
+              {status === 'customer_no_show' && (
+                <div style={{ background: '#FFEDD5', border: '1px solid #fdba74', borderRadius: 24, padding: '20px 24px', color: '#9A3412', fontSize: '0.88rem', lineHeight: 1.6 }}>
+                  <strong>Your gardener could not reach you.</strong> The gardener arrived for this visit but no one was available. If you think this is a mistake, please <Link href="/complaints" style={{ color: '#9A3412', fontWeight: 800 }}>report an issue</Link> and we&apos;ll look into it.
+                </div>
+              )}
+
               {/* Live OTP card — show when booking is active */}
               {['assigned', 'en_route', 'arrived'].includes(status) && booking.otp && (
                 <div className="booking-otp-panel" style={{ background: 'linear-gradient(135deg, var(--forest), var(--forest-mid))', borderRadius: 24, padding: 28, animation: 'slide-up 0.4s var(--ease)' }}>
@@ -347,11 +438,14 @@ export default function BookingDetailPage() {
                 </div>
               )}
 
+              {/* Structured visit report (replaces the plain gardener notes once the visit has started) */}
+              {showVisitReport && <VisitReport bookingId={booking.id} />}
+
               {/* Visit notes — gardener's note + work done, and the customer's own instructions */}
-              {(gardenerNotes.notes || gardenerNotes.tasks.length > 0 || customerNotes) && (
+              {((!showVisitReport && (gardenerNotes.notes || gardenerNotes.tasks.length > 0)) || customerNotes) && (
                 <div style={{ background: 'var(--bg-card)', borderRadius: 24, padding: '22px 24px', border: '1px solid var(--border)' }}>
                   <h3 style={{ fontWeight: 700, fontSize: '1rem', marginBottom: 14 }}>Visit Notes</h3>
-                  {gardenerNotes.tasks.length > 0 && (
+                  {!showVisitReport && gardenerNotes.tasks.length > 0 && (
                     <div style={{ marginBottom: gardenerNotes.notes || customerNotes ? 14 : 0 }}>
                       <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Work done</div>
                       <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -364,7 +458,7 @@ export default function BookingDetailPage() {
                       </ul>
                     </div>
                   )}
-                  {gardenerNotes.notes && (
+                  {!showVisitReport && gardenerNotes.notes && (
                     <div style={{ padding: '12px 14px', background: 'var(--bg)', borderRadius: 12, fontSize: '0.85rem', color: 'var(--text-2)', lineHeight: 1.65, whiteSpace: 'pre-line', marginBottom: customerNotes ? 10 : 0 }}>
                       <strong>Gardener note:</strong> {gardenerNotes.notes}
                     </div>
@@ -384,6 +478,15 @@ export default function BookingDetailPage() {
                   <div style={{ display: 'flex', gap: 4, marginBottom: 10 }}>
                     {[1, 2, 3, 4, 5].map(n => <span key={n} style={{ fontSize: '1.5rem', filter: n <= booking.rating ? 'none' : 'grayscale(1)' }}><svg width="22" height="22" viewBox="0 0 24 24" fill={n <= booking.rating ? '#C9A84C' : '#e5e7eb'}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg></span>)}
                   </div>
+                  {Array.isArray(booking.rating_tags) && booking.rating_tags.length > 0 && (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                      {booking.rating_tags.map((t: string) => (
+                        <span key={t} style={{ fontSize: '0.72rem', fontWeight: 700, padding: '3px 10px', borderRadius: 99, background: '#fff', border: '1px solid rgba(201,168,76,0.4)' }}>
+                          {RATING_TAGS.find(x => x.key === t)?.label ?? t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {booking.review && <p style={{ fontSize: '0.9rem', color: 'var(--text-2)', fontStyle: 'normal', lineHeight: 1.7 }}>&ldquo;{booking.review}&rdquo;</p>}
                 </div>
               )}
@@ -409,41 +512,62 @@ export default function BookingDetailPage() {
                   </div>
                 ))}
 
-                {/* One-time visit price lines (excl. GST): service, vermicompost, surcharges */}
-                {booking.booking_type !== 'subscription' && Number(booking.base_amount) > 0 && (
+                {/* One-time visit: the server's priced lines (coupon taken off before GST) */}
+                {isOneTime && snapLines.length > 0 && (
                   <div style={{ marginTop: 4, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10 }}>Price breakdown (excl. GST)</div>
-                    {bookingLines({ ...booking, addons: [] }).map((l, i) => (
-                      <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: 6 }}>
-                        <span style={{ color: 'var(--text-2)' }}>{l.name}</span>
-                        <span style={{ fontWeight: 600 }}>₹{l.amount.toLocaleString('en-IN')}</span>
+                    <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10 }}>Price breakdown</div>
+                    {snapLines.map((l: any, i: number) => (
+                      <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: '0.85rem', marginBottom: 6 }}>
+                        <span style={{ color: 'var(--text-2)' }}>{l.description}{Number(l.qty) > 1 ? ` × ${l.qty}` : ''}</span>
+                        <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{inr(l.gross)}</span>
                       </div>
                     ))}
-                    {Number(booking.discount_amount) > 0 && (
+                    {Number(snap.discount) > 0 && (
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: 6, color: '#16a34a' }}>
                         <span>Coupon{booking.coupon_code ? ` (${booking.coupon_code})` : ''}</span>
-                        <span style={{ fontWeight: 600 }}>−₹{Number(booking.discount_amount).toLocaleString('en-IN')}</span>
+                        <span style={{ fontWeight: 600 }}>−{inr(snap.discount)}</span>
+                      </div>
+                    )}
+                    {Number(snap.gst_amount) > 0 && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: 6 }}>
+                        <span style={{ color: 'var(--text-2)' }}>GST</span>
+                        <span style={{ fontWeight: 600 }}>+{inr(snap.gst_amount)}</span>
                       </div>
                     )}
                   </div>
                 )}
 
-                {/* Addons */}
-                {booking.addons?.length > 0 && (
+                {/* Older bookings (no v2 snapshot): stored add-on and store-item lines */}
+                {(!isOneTime || snapLines.length === 0) && (booking.addons?.length > 0 || products.length > 0 || Number(booking.discount_amount) > 0) && (
                   <div style={{ marginTop: 4, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10 }}>Add-ons</div>
-                    {booking.addons.map((a: any) => (
-                      <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: 6 }}>
-                        <span style={{ color: 'var(--text-2)' }}>{a.addon?.name ?? a.name}</span>
-                        <span style={{ fontWeight: 600 }}>₹{a.addon?.price ?? '—'}</span>
+                    <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10 }}>Includes</div>
+                    {(booking.addons || []).map((a: any) => (
+                      <div key={`a${a.id}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: 6 }}>
+                        <span style={{ color: 'var(--text-2)' }}>{a.addon?.name ?? a.name}{Number(a.quantity) > 1 ? ` × ${a.quantity}` : ''}</span>
+                        <span style={{ fontWeight: 600 }}>{a.line_total != null ? inr(a.line_total) : a.addon?.price != null ? inr(a.addon.price) : ''}</span>
                       </div>
                     ))}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: '0.95rem', borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 6 }}>
-                      <span>Total</span>
-                      <span style={{ color: 'var(--forest)' }}>
-                        {booking.booking_type === 'subscription' && (!booking.extra_amount || booking.extra_amount == 0) ? 'Covered in Plan' : `₹${booking.total_amount?.toLocaleString('en-IN')}`}
-                      </span>
-                    </div>
+                    {products.map((p: any, i: number) => (
+                      <div key={`p${p.id ?? i}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: 6 }}>
+                        <span style={{ color: 'var(--text-2)' }}>{p.name}{Number(p.quantity) > 1 ? ` × ${p.quantity}` : ''}</span>
+                        <span style={{ fontWeight: 600 }}>{p.line_total != null ? inr(p.line_total) : ''}</span>
+                      </div>
+                    ))}
+                    {Number(booking.discount_amount) > 0 && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: 6, color: '#16a34a' }}>
+                        <span>Coupon{booking.coupon_code ? ` (${booking.coupon_code})` : ''}</span>
+                        <span style={{ fontWeight: 600 }}>−{inr(booking.discount_amount)}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {(isOneTime ? Number(booking.total_amount) > 0 : booking.addons?.length > 0) && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: '0.95rem', borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 6 }}>
+                    <span>Total{isOneTime ? ' (incl. GST)' : ''}</span>
+                    <span style={{ color: 'var(--forest)' }}>
+                      {!isOneTime && (!booking.extra_amount || booking.extra_amount == 0) ? 'Covered in Plan' : inr(booking.total_amount)}
+                    </span>
                   </div>
                 )}
               </div>
@@ -481,13 +605,25 @@ export default function BookingDetailPage() {
               )}
 
               {/* Action buttons */}
-              {status === 'pending' && booking.payment_status !== 'paid' && (
+              {status === 'pending' && booking.payment_status !== 'paid' && (revisionPending ? (
+                <Link href={`/bookings/${booking.id}/price-revision`} className="btn btn-primary w-full" style={{ justifyContent: 'center', padding: '14px' }}>
+                  Review new price to pay
+                </Link>
+              ) : (
                 <>
                   <WalletPayToggle checked={useWallet} onChange={setUseWallet} total={Number(booking.total_amount) || 0} />
                   <button onClick={handlePayment} disabled={paying} className="btn btn-primary w-full" style={{ justifyContent: 'center', padding: '14px' }}>
                     {paying ? 'Processing...' : 'Complete Payment'}
                   </button>
                 </>
+              ))}
+
+              {canTip && <TipGardener booking={booking} onChange={() => refetch()} />}
+
+              {['completed', 'customer_no_show', 'failed'].includes(status) && (
+                <button onClick={() => setShowRequest(true)} className="btn btn-outline w-full" style={{ justifyContent: 'center' }}>
+                  Request something (plants, pots, repotting…)
+                </button>
               )}
 
               {canRate && (
@@ -538,6 +674,17 @@ export default function BookingDetailPage() {
                 <div style={{ textAlign: 'center', marginBottom: 12, fontWeight: 600, color: rating >= 4 ? 'var(--ok)' : rating >= 3 ? 'var(--warn)' : 'var(--err)' }}>
                   {['', 'Poor 😞', 'Below Average 😕', 'Average 😐', 'Good 😊', 'Excellent! 🎉'][rating]}
                 </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', marginBottom: 12 }}>
+                  {RATING_TAGS.map(t => {
+                    const on = ratingTags.includes(t.key);
+                    return (
+                      <button key={t.key} type="button" onClick={() => setRatingTags(p => on ? p.filter(x => x !== t.key) : [...p, t.key])}
+                        style={{ padding: '6px 12px', borderRadius: 99, border: `1.5px solid ${on ? 'var(--forest)' : 'var(--border)'}`, background: on ? 'var(--forest)' : '#fff', color: on ? '#fff' : 'var(--text-2)', fontWeight: 600, fontSize: '0.78rem', cursor: 'pointer', fontFamily: 'var(--font-body)' }}>
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
                 <textarea className="form-input" rows={3} placeholder="Tell us more about your experience (optional)..."
                   value={review} onChange={e => setReview(e.target.value)} style={{ resize: 'none' }} />
               </div>
@@ -558,7 +705,7 @@ export default function BookingDetailPage() {
           <div className="modal-box" onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16, color: 'var(--err)' }}><IcWarning /></div>
             <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.5rem', textAlign: 'center', marginBottom: 8 }}>Cancel Booking?</h2>
-            <p style={{ color: 'var(--text-muted)', textAlign: 'center', marginBottom: 24, fontSize: '0.9rem' }}>This action cannot be undone. A cancellation fee may apply.</p>
+            <p style={{ color: 'var(--text-muted)', textAlign: 'center', marginBottom: 24, fontSize: '0.9rem' }}>This action cannot be undone. Refunds follow our <Link href="/legal" style={{ color: 'var(--forest)', fontWeight: 700 }}>Cancellation &amp; Refund Policy</Link>.</p>
             <div className="form-group">
               <label className="form-label">Reason for cancellation</label>
               <textarea className="form-input" rows={3} placeholder="Please tell us why you're cancelling..."
@@ -581,9 +728,24 @@ export default function BookingDetailPage() {
           <div className="modal-box" onClick={e => e.stopPropagation()}>
             <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.5rem', marginBottom: 8 }}>Reschedule Visit</h2>
             <p style={{ color: 'var(--text-muted)', marginBottom: 24, fontSize: '0.9rem' }}>Choose a new date and time for your gardener</p>
+            {slotAlts && (
+              <div style={{ padding: '12px 14px', borderRadius: 12, background: '#fff8e1', border: '1.5px solid #f5c842', color: '#7a5c00', fontSize: '0.82rem', fontWeight: 600, marginBottom: 16, lineHeight: 1.5 }}>
+                No gardener is free at that time.{(slotAlts.times.length || slotAlts.dates.length) ? ' These are open:' : ' Please try another date or time.'}
+                {slotAlts.times.length > 0 && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                    {slotAlts.times.map(t => <button key={t} type="button" onClick={() => { setNewTime(t); setSlotAlts(null); }} className="btn btn-outline btn-sm">{t}{newDate ? ` on ${fmtYmd(newDate)}` : ''}</button>)}
+                  </div>
+                )}
+                {slotAlts.dates.length > 0 && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                    {slotAlts.dates.map(d => <button key={d} type="button" onClick={() => { setNewDate(d); setSlotAlts(null); }} className="btn btn-outline btn-sm">{fmtYmd(d)}</button>)}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="form-group">
               <label className="form-label">New Date</label>
-              <input type="date" className="form-input" min={minDate()} value={newDate} onChange={e => setNewDate(e.target.value)} />
+              <input type="date" className="form-input" min={minDate()} value={newDate} onChange={e => { setNewDate(e.target.value); setSlotAlts(null); }} />
             </div>
             <div className="form-group">
               <label className="form-label">Preferred Time</label>
@@ -601,6 +763,31 @@ export default function BookingDetailPage() {
               <button onClick={() => rescheduleMut.mutate()} disabled={!newDate || rescheduleMut.isPending}
                 className="btn btn-forest" style={{ flex: 2, justifyContent: 'center', opacity: (!newDate || rescheduleMut.isPending) ? 0.5 : 1 }}>
                 {rescheduleMut.isPending ? 'Rescheduling…' : 'Confirm Reschedule'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Customer request modal (flowers, pots, repotting …) */}
+      {showRequest && (
+        <div className="modal-bg" onClick={() => setShowRequest(false)}>
+          <div className="modal-box" onClick={e => e.stopPropagation()}>
+            <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.4rem', marginBottom: 8 }}>Request something</h2>
+            <p style={{ color: 'var(--text-muted)', marginBottom: 18, fontSize: '0.88rem', lineHeight: 1.6 }}>Tell us what you need. Our team will reply, and send a quote if it&apos;s a paid item.</p>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+              {REQUEST_CATEGORIES.map(c => (
+                <button key={c.key} type="button" onClick={() => setReqCategory(c.key)}
+                  style={{ padding: '6px 12px', borderRadius: 99, border: `1.5px solid ${reqCategory === c.key ? 'var(--forest)' : 'var(--border)'}`, background: reqCategory === c.key ? 'var(--forest)' : '#fff', color: reqCategory === c.key ? '#fff' : 'var(--text-2)', fontWeight: 600, fontSize: '0.78rem', cursor: 'pointer', fontFamily: 'var(--font-body)' }}>
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <textarea className="form-input" rows={3} placeholder="Details (optional)" value={reqDetails} onChange={e => setReqDetails(e.target.value.slice(0, 1000))} style={{ resize: 'vertical' }} />
+            <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+              <button onClick={() => setShowRequest(false)} className="btn btn-outline" style={{ flex: 1, justifyContent: 'center' }}>Cancel</button>
+              <button onClick={() => requestMut.mutate()} disabled={!reqCategory || requestMut.isPending} className="btn btn-forest" style={{ flex: 2, justifyContent: 'center' }}>
+                {requestMut.isPending ? 'Sending…' : 'Send request'}
               </button>
             </div>
           </div>

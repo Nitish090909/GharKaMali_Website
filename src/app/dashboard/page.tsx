@@ -28,12 +28,13 @@ const STATUS_STYLES: Record<string,[string,string]> = {
   completed:   ['#DCFCE7', '#16A34A'],
   cancelled:   ['#F3F4F6', '#4B5563'],
   failed:      ['#FEE2E2', '#DC2626'],
+  customer_no_show: ['#FFEDD5','#9A3412'],
   processing:  ['#FEF9C3', '#CA8A04'],
   delivered:   ['#DCFCE7', '#16A34A'],
 };
 function StatusPill({ s }: { s: string }) {
   const [bg, color] = STATUS_STYLES[s] ?? ['#F3F4F6', '#4B5563'];
-  return <span style={{ padding:'4px 12px', borderRadius:99, fontSize:'0.7rem', fontWeight:800, textTransform:'uppercase', letterSpacing:'0.06em', background:bg, color, border: `1px solid ${color}40`, whiteSpace: 'nowrap', display: 'inline-block' }}>{s.replace(/_/g,' ')}</span>;
+  return <span style={{ padding:'4px 12px', borderRadius:99, fontSize:'0.7rem', fontWeight:800, textTransform:'uppercase', letterSpacing:'0.06em', background:bg, color, border: `1px solid ${color}40`, whiteSpace: 'nowrap', display: 'inline-block' }}>{s === 'customer_no_show' ? 'Customer not available' : s.replace(/_/g,' ')}</span>;
 }
 
 export default function DashboardPage() {

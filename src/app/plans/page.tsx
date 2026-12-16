@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import { getPlans, getFaqs } from '@/lib/api';
+import { getPlans, getFaqs, getGeofences } from '@/lib/api';
 import { planSlug } from '@/lib/slug';
 import { cleanPlanDescription, planCoverageText, getPlanPrice, priceSuffix, pricePrefix, planHref, planButtonText } from '@/lib/planHelpers';
 import SmoothScrollProvider from '@/components/SmoothScrollProvider';
@@ -16,14 +16,21 @@ const IcShield = () => <svg width="24" height="24" viewBox="0 0 24 24" fill="non
 const IcChevronLeft = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>;
 const IcChevronRight = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>;
 
-const DEFAULT_FAQS = [
-  { q: 'How is the monthly plan priced?', a: 'You build it yourself: choose how many plants you have, how many visits you want each month and your preferred visit day. The price is worked out for your exact choices — from ₹1,199/month (GST extra). Visits that fall on a Saturday or Sunday carry a small weekend charge.' },
-  { q: 'Will a gardener be available on my chosen days?', a: 'Yes — we check gardener availability for every planned visit before you pay. If a date is fully booked, we suggest nearby open days or another weekday that is fully open.' },
-  { q: 'How does the monthly plan renew?', a: 'It renews every month from your GharKaMali wallet. We remind you a few days before if your balance is short, and you can turn on UPI or card autopay as a backup. You can switch auto-renew off any time.' },
-  { q: 'Are your plant experts background-verified?', a: 'Absolutely. Every plant expert goes through a thorough background check, skill assessment, and training program before being assigned to customers.' },
-  { q: "What if I'm not satisfied with the visit?", a: "We offer a 100% satisfaction guarantee. If you're not happy, we'll send a replacement plant expert free of charge within 24 hours." },
-  { q: 'How does the live tracking work?', a: "Once your plant expert starts their journey, you'll get a live map link showing their real-time location. You'll also receive WhatsApp updates at every milestone." },
-];
+// Fallback FAQs (shown only while the admin FAQ table is empty). Kept in line
+// with the current rules: no fixed prices in copy, pest inspection free on
+// every visit with treatment paid, cities taken from the live service zones.
+function defaultFaqs(cities: string[]) {
+  const where = cities.length ? cities.join(', ') : 'our live service areas';
+  return [
+    { q: 'How is the monthly plan priced?', a: 'You build it yourself: choose how many plants you have, how many visits you want each month and your preferred visit day. You see the exact price for your choices, including GST, before you pay. Visits on a Saturday or Sunday carry a small weekend charge.' },
+    { q: 'How is a one-time visit priced?', a: 'By the number of plants. Each plant-count range has a fixed price, shown for your area on the booking page. For more than 200 plants we prepare a custom quote.' },
+    { q: 'Is pest control included?', a: 'Every visit includes a pest inspection at no extra charge. If treatment is needed, it is a paid service: add pest treatment to your visit, or book Plant Pest Control Treatment on its own.' },
+    { q: 'Will a gardener be available on my chosen days?', a: 'We check gardener availability before you pay. If your time is taken, we show you the nearest open times and dates.' },
+    { q: 'How does the monthly plan renew?', a: 'It renews every month from your GharKaMali wallet. We remind you a few days before if your balance is short, and you can turn on UPI or card autopay as a backup. You can switch auto-renew off any time.' },
+    { q: "What if I'm not happy with a visit?", a: 'After every visit you get a visit report with photos. If something was not done as expected, tap "Report a problem" on the report or raise a complaint, and our team will look into it.' },
+    { q: 'Which areas do you serve?', a: `We currently serve ${where}. Enter your pincode on the booking page to check your address.` },
+  ];
+}
 
 // Featured (dark) styling goes to the monthly card.
 const isFeaturedPlan = (plan: any) => plan?.plan_type === 'subscription' || !!plan?.is_best_value;
@@ -213,7 +220,9 @@ export default function PlansPage() {
   const { data: faqsRaw } = useQuery({ queryKey:['faqs'], queryFn:() => getFaqs() });
   
   const dynamicFaqs = Array.isArray(faqsRaw) ? faqsRaw : [];
-  const FAQS = dynamicFaqs.length > 0 ? dynamicFaqs.map((f: any) => ({ q: f.question, a: f.answer })) : DEFAULT_FAQS;
+  const { data: zonesRaw } = useQuery({ queryKey: ['geofences'], queryFn: getGeofences, enabled: dynamicFaqs.length === 0, staleTime: 10 * 60_000 });
+  const liveCities: string[] = Array.from(new Set((Array.isArray(zonesRaw) ? zonesRaw : []).map((z: any) => String(z.city || '').trim()).filter(Boolean)));
+  const FAQS = dynamicFaqs.length > 0 ? dynamicFaqs.map((f: any) => ({ q: f.question, a: f.answer })) : defaultFaqs(liveCities);
 
   const plans: any[] = (plansRaw as any[]) ?? [];
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -347,8 +356,8 @@ export default function PlansPage() {
           <div className="guarantee-premium" style={{ marginTop: 80, padding: '48px 56px', background: '#fff', border: '2px solid var(--gold)', borderRadius: 40, display: 'flex', gap: 40, alignItems: 'center', flexWrap: 'wrap', boxShadow: 'var(--sh-lg)', position:'relative', overflow:'hidden' }}>
             <div className="guarantee-icon" style={{ width: 72, height: 72, borderRadius: 24, background: 'var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--forest)', flexShrink: 0, border:'1.5px solid var(--border-gold)' }}><IcShield/></div>
             <div style={{ flex: 1 }}>
-              <h3 style={{ fontWeight: 700, fontSize: '1.4rem', marginBottom: 8, color: 'var(--forest)' }}>100% Satisfaction Guarantee</h3>
-              <p style={{ color: 'var(--sage)', fontSize: '1rem', lineHeight: 1.8, fontWeight:500 }}>Not completely wowed by your visit? We’ll send a replacement expert free of charge within 24 hours. Your garden’s happiness is our priority.</p>
+              <h3 style={{ fontWeight: 700, fontSize: '1.4rem', marginBottom: 8, color: 'var(--forest)' }}>Every Visit, Reported</h3>
+              <p style={{ color: 'var(--sage)', fontSize: '1rem', lineHeight: 1.8, fontWeight:500 }}>After every visit you get a report with photos, the work done and your plants’ health. Not happy with something? Report it from the visit report and our team will look into it.</p>
             </div>
             <a href="https://wa.me/919643701701" className="btn btn-primary" style={{ padding:'18px 36px', borderRadius:18, fontWeight:900 }}>Discuss with Concierge</a>
           </div>
@@ -382,12 +391,12 @@ export default function PlansPage() {
                 <tbody>
                   {[
                     { feature: 'Plant health assessment', normal: '✕', professional: '✓' },
-                    { feature: 'Soil testing & analysis', normal: '✕', professional: '✓' },
-                    { feature: 'Pest & disease management', normal: 'Basic', professional: 'Advanced' },
+                    { feature: 'Pest inspection on every visit', normal: '✕', professional: '✓' },
+                    { feature: 'Pest treatment (paid add-on)', normal: 'Basic', professional: 'Advanced' },
                     { feature: 'Fertilization program', normal: 'Basic', professional: 'Advanced' },
                     { feature: 'Seasonal care planning', normal: '✕', professional: '✓' },
                     { feature: 'Pruning & trimming', normal: '✓', professional: '✓' },
-                    { feature: 'Emergency support', normal: '✕', professional: '✓' },
+                    { feature: 'Before/after photos', normal: '✕', professional: '✓' },
                     { feature: 'Detailed visit reports', normal: '✕', professional: '✓' },
                   ].map((row, i) => (
                     <tr key={i} style={{ borderTop:'1px solid var(--border)', background: i % 2 === 0 ? '#fafcfa' : '#fff' }}>

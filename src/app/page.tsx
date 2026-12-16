@@ -354,11 +354,11 @@ function TestimonialsSection({ reviews }: { reviews: any[] }) {
 
 const BEFORE_AFTER = [
   { before: '/img-1.jpeg', after: '/img-2.jpeg', label: 'Organic Recovery', desc: 'Revitalized a dying terrace garden using specialized organic nutrition and root cleaning.' },
-  { before: '/img-3.jpeg', after: '/img-4.jpeg', label: 'Pest Eradication', desc: 'Completely removed severe Mealybug infestation and restored leaf shine for 20+ pots.' },
+  { before: '/img-3.jpeg', after: '/img-4.jpeg', label: 'Pest Treatment', desc: 'A paid pest treatment cleared a severe mealybug infestation and restored leaf shine for 20+ pots.' },
   { before: '/img-5.jpeg', after: '/img-6.jpeg', label: 'Balcony Makeover', desc: 'Corrected overwatering damage and rearranged species for optimal sunlight exposure.' },
   { before: '/img-7.jpeg', after: '/img-8.jpeg', label: 'Expert Pruning', desc: 'Precise shaping and dead foliage removal to encourage lush new growth and symmetry.' },
   { before: '/img-9.jpeg', after: '/img-10.jpeg', label: 'Soil Health', desc: 'Deep root analysis and custom organic fertilizer application for thriving plants.' },
-  { before: '/img-11.jpeg', after: '/img-12.jpeg', label: 'Digital Report', desc: 'Real-time plant health analytics and WhatsApp-based before/after photo documentation.' },
+  { before: '/img-11.jpeg', after: '/img-12.jpeg', label: 'Digital Report', desc: 'A visit report after every visit, with plant health notes and before/after photos.' },
 ];
 
 const MAKEOVER_SLIDES = [
@@ -790,7 +790,7 @@ export default function HomePage() {
               </h1>
 
               <p className="hero-subtitle" style={{ maxWidth: 640, marginBottom: 28, fontWeight: 500, color: 'rgba(255,255,255,0.82)', textShadow: '0 2px 8px rgba(0,0,0,0.3)', fontSize: 'clamp(0.9rem, 1.8vw, 1rem)', lineHeight: 1.7 }}>
-                Professional plant care services across Noida, Greater Noida, Greater Noida West, and Ghaziabad. We take care of watering, pruning, pest control, and plant health—so your plants always stay green.
+                Professional plant care services across Noida, Greater Noida, Greater Noida West, and Ghaziabad. We take care of watering, pruning, pest checks, and plant health—so your plants always stay green.
               </p>
 
               <div className="hero-cta-row" style={{ display: 'flex', gap: 14, justifyContent: 'flex-start', flexWrap: 'wrap', position: 'relative' }}>
@@ -1032,7 +1032,7 @@ export default function HomePage() {
           <div className="marquee-scroller" style={{ animationDuration: '25s', gap: '80px' }}>
             {[...Array(6)].map((_, i) => (
               <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '40px' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#fff', textTransform: 'uppercase', letterSpacing: '0.22em', whiteSpace: 'nowrap' }}>2 Days Intensive Training</span>
+                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#fff', textTransform: 'uppercase', letterSpacing: '0.22em', whiteSpace: 'nowrap' }}>Photo Report After Every Visit</span>
                 <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--lime)', boxShadow: '0 0 10px var(--lime)' }} />
                 <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#fff', textTransform: 'uppercase', letterSpacing: '0.22em', whiteSpace: 'nowrap' }}>Background Verified Experts</span>
                 <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--lime)', boxShadow: '0 0 10px var(--lime)' }} />
@@ -1068,7 +1068,7 @@ export default function HomePage() {
               { title: 'Complete plant check-up', desc: 'Inspection for health, pest signs, and growth issues.', Icon: IcLeaf },
               { title: 'Watering & cleaning', desc: 'Right amount of water per plant type, plus leaf cleaning.', Icon: IcDroplet },
               { title: 'Pruning & trimming', desc: 'Removing dead growth to keep plants fresh and healthy.', Icon: IcScissors },
-              { title: 'Pest inspection & treatment', desc: 'Early detection and on-spot treatment against damage.', Icon: IcShield },
+              { title: 'Pest inspection', desc: 'Every visit checks for pests at no extra charge. Treatment, if needed, is a paid add-on.', Icon: IcShield },
               { title: 'Soil health check', desc: 'Improving soil condition for stronger roots and nutrition.', Icon: IcMap },
             ].map((item, i) => (
               <div

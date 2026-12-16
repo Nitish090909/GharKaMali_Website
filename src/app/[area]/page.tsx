@@ -33,11 +33,11 @@ const WA_URL = 'https://wa.me/919643701701?text=Hi%20GharKaMali!%20I%20want%20to
 
 const FEATURES = [
   { icon: '🌿', title: 'Up to 10 plants serviced', desc: 'Complete care for all your plants in a single visit.' },
-  { icon: '💧', title: 'Watering & feeding', desc: 'Right water dose plus organic compost included.' },
-  { icon: '🪴', title: 'Pest & disease check', desc: 'Trained eye for early issues — fix before it spreads.' },
+  { icon: '💧', title: 'Watering & feeding', desc: 'Right water dose for each plant. Vermicompost available as an add-on.' },
+  { icon: '🪴', title: 'Pest & disease check', desc: 'Free pest inspection on every visit. Treatment, if needed, is a paid add-on.' },
   { icon: '✂️', title: 'Pruning & cleaning', desc: 'Leaf cleaning, deadhead removal, healthy growth.' },
-  { icon: '📋', title: 'Digital health report', desc: 'After-visit summary on WhatsApp with photos.' },
-  { icon: '⭐', title: 'Verified gardeners', desc: 'Background-checked, trained, rated by neighbours.' },
+  { icon: '📋', title: 'Digital health report', desc: 'A visit report with before/after photos after every visit.' },
+  { icon: '⭐', title: 'Rated gardeners', desc: 'Every visit is rated by customers and backed by a photo report.' },
 ];
 
 const STEPS = [

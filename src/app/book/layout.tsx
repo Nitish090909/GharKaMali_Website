@@ -2,11 +2,11 @@
 
 export const metadata: Metadata = {
   title: 'Book a Gardener Visit — GharKaMali | ₹349 per Visit',
-  description: 'Book a professional mali visit starting ₹349. Choose your date, plants, and location. Expert gardeners in Noida & Greater Noida. Instant confirmation!',
+  description: 'Book a professional mali visit starting ₹349. Choose your date, plants, and location. Expert gardeners in Noida & Greater Noida. See the full price, including GST, before you pay.',
   keywords: [
     'book gardener noida', 'mali booking', 'plant care visit', 'book gardening service',
     'online mali booking', 'book plant care', 'gardener at home noida', 'hire mali noida',
-    'book garden expert', 'same day gardener booking',
+    'book garden expert', 'book pest control for plants',
   ],
   robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-snippet': -1, 'max-image-preview': 'large' } },
   alternates: { canonical: 'https://gharkamali.com/book' },

@@ -51,11 +51,11 @@ const EXPERIENCE_OPTIONS = [
 ];
 
 const PERKS = [
-  { Icon: IcMoney, title: 'Competitive Pay', desc: 'Earn ₹500–₹1,500 per visit plus tips.' },
-  { Icon: IcCalendar, title: 'Flexible Schedule', desc: 'Work on your own time. Morning or evening slots.' },
+  { Icon: IcMoney, title: 'Choose How You Earn', desc: 'Pick one of three models: a fixed monthly salary, a commission on every job you complete, or day-based pay for the days you choose to work. Customer tips are paid to you in full with your monthly pay.' },
+  { Icon: IcCalendar, title: 'Daytime Hours', desc: 'Visits run between 9 AM and 6 PM. Pay is settled monthly.' },
   { Icon: IcPin, title: 'Local Jobs', desc: 'Jobs close to home. No long commutes.' },
   { Icon: IcPhone, title: 'App Support', desc: 'Manage all jobs from our gardener app.' },
-  { Icon: IcLeaf, title: 'Training Provided', desc: 'Learn modern plant care techniques with us.' },
+  { Icon: IcLeaf, title: 'Clear Visit Checklist', desc: 'The app guides every visit step by step, from photos to the visit report.' },
   { Icon: IcStar, title: 'Grow with Us', desc: 'Top gardeners earn team-lead roles.' },
 ];
 
@@ -128,7 +128,7 @@ export default function CareersPage() {
             Become a GharKaMali Gardener
           </h1>
           <p style={{ color: 'var(--text-2)', fontSize: 'clamp(0.95rem, 2vw, 1.1rem)', lineHeight: 1.8, maxWidth: 600, margin: '0 auto' }}>
-            Love plants? Join our growing team of certified gardeners. Earn well, work flexibly,
+            Love plants? Join our growing team of gardeners. Choose the pay model that suits you,
             and help hundreds of families enjoy beautiful green spaces.
           </p>
         </div>

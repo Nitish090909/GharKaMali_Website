@@ -133,22 +133,22 @@ export default function AboutPage() {
       {
         '@type': 'Question',
         name: 'What is GharKaMali?',
-        acceptedAnswer: { '@type': 'Answer', text: 'GharKaMali is a professional home gardening service based in Noida, offering certified plant experts for regular garden care, plant health consultations, and maintenance visits starting at ₹349.' },
+        acceptedAnswer: { '@type': 'Answer', text: 'GharKaMali is a professional home gardening service based in Noida, offering one-time and monthly plant care visits at home, priced by the number of plants.' },
       },
       {
         '@type': 'Question',
         name: 'Which areas does GharKaMali serve?',
-        acceptedAnswer: { '@type': 'Answer', text: 'GharKaMali currently serves Noida, Greater Noida, and surrounding Delhi NCR areas. Enter your pincode on the booking page to check serviceability in your locality.' },
+        acceptedAnswer: { '@type': 'Answer', text: 'GharKaMali serves selected areas of Delhi NCR, and new areas are added over time. Enter your pincode on the booking page to check your locality.' },
       },
       {
         '@type': 'Question',
-        name: 'Are GharKaMali gardeners verified and trained?',
-        acceptedAnswer: { '@type': 'Answer', text: 'Yes. Every plant expert at GharKaMali undergoes a thorough background check, skill assessment, and hands-on training before being assigned to customers. You can open your door with complete confidence.' },
+        name: 'Is pest control included in a visit?',
+        acceptedAnswer: { '@type': 'Answer', text: 'Every visit includes a pest inspection at no extra charge. If treatment is needed, it is a paid service: add pest treatment to your visit or book Plant Pest Control Treatment on its own.' },
       },
       {
         '@type': 'Question',
         name: 'How do I book a gardening service with GharKaMali?',
-        acceptedAnswer: { '@type': 'Answer', text: 'You can book a gardening visit directly on our website at gharkamali.com/book, or through our mobile app. Choose your plan, pick a convenient date and time, and a certified plant expert will arrive at your doorstep.' },
+        acceptedAnswer: { '@type': 'Answer', text: 'You can book a gardening visit directly on our website at gharkamali.com/book, or through our mobile app. Choose your service and number of plants, pick an available date and time, and pay. You see the full price, including GST, before you pay.' },
       },
     ],
   };

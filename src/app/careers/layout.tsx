@@ -2,7 +2,7 @@
 
 export const metadata: Metadata = {
   title: 'Careers — Join GharKaMali | Gardening & Tech Jobs in Noida',
-  description: 'Join the GharKaMali team. We are hiring certified plant experts, customer support, field operations, and growth professionals. Build a green career with us.',
+  description: 'Join the GharKaMali team. We are hiring gardeners, customer support, field operations, and growth professionals. Build a green career with us.',
   keywords: [
     'gardening jobs noida', 'mali jobs', 'gharkamali careers', 'plant expert jobs',
     'green startup jobs india', 'horticulture jobs noida', 'garden company jobs',

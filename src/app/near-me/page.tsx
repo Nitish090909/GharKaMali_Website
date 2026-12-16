@@ -47,13 +47,13 @@ const SERVICES = [
   { emoji: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="3" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>, title: 'Monthly Subscription',       desc: 'Regular scheduled visits — weekly or bi-weekly. Best value for plant lovers.' },
   { emoji: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 10l9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></svg>, title: 'Garden / Balcony Makeover',  desc: 'Complete transformation of your balcony, terrace, or outdoor garden space.' },
   { emoji: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M7 14h10l-1.5 7h-7z" /><path d="M12 14V8" /><path d="M12 9c0-3 2-5 5-5 0 3-2 5-5 5z" /><path d="M12 11c0-2.5-1.7-4-4-4 0 2.3 1.5 4 4 4z" /></svg>, title: 'Plant Supply & Pots',        desc: 'Get fresh plants, pots, soil, and fertilizers delivered to your home.' },
-  { emoji: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M9 12l2 2 4-4" /></svg>, title: 'Pest & Disease Control',     desc: 'Identify and treat infections, pests, and plant diseases on-site.' },
+  { emoji: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M9 12l2 2 4-4" /></svg>, title: 'Pest Check & Treatment',     desc: 'Every visit includes a free pest inspection. Treatment for pests and plant diseases is a paid add-on or a separate service.' },
   { emoji: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M9 22v-4h6v4" /><path d="M8 6h.01M16 6h.01M12 6h.01M8 10h.01M16 10h.01M12 10h.01M8 14h.01M16 14h.01M12 14h.01" /></svg>, title: 'Corporate Landscaping',      desc: 'Office, society, and commercial green space design and maintenance.' },
 ];
 
 const WHY = [
-  { num: '01', title: 'Verified Experts',      desc: 'All malis are background-checked, trained, and uniformed professionals.' },
-  { num: '02', title: 'Same-Day Booking',      desc: 'Book a visit for today or schedule in advance — flexible slots available.' },
+  { num: '01', title: 'Rated Gardeners',       desc: 'Every visit is rated by the customer and backed by a photo report.' },
+  { num: '02', title: 'Easy Booking',          desc: 'Pick any open date from tomorrow onwards. We only show times when a gardener is free.' },
   { num: '03', title: 'WhatsApp Updates',      desc: 'Receive before & after photos and plant health reports on WhatsApp after every visit.' },
   { num: '04', title: 'Affordable Pricing',    desc: 'Starting just ₹349 for a full gardening visit — no hidden charges.' },
   { num: '05', title: 'Multiple Locations',    desc: 'Serving Noida, Greater Noida, Greater Noida West, and Ghaziabad.' },
@@ -80,7 +80,7 @@ export default function NearMePage() {
           </h1>
 
           <p style={{ color: 'rgba(255,255,255,0.75)', fontSize: 'clamp(1rem,1.5vw,1.15rem)', maxWidth: 560, margin: '0 auto 36px', lineHeight: 1.8 }}>
-            Professional <strong style={{ color: '#fff' }}>mali near you</strong> in Noida, Greater Noida &amp; Ghaziabad. We handle watering, pruning, pest control, and complete garden care — starting just <strong style={{ color: '#C9A84C' }}>₹349/visit</strong>.
+            Professional <strong style={{ color: '#fff' }}>mali near you</strong> in Noida, Greater Noida &amp; Ghaziabad. We handle watering, pruning, pest checks, and complete garden care — starting just <strong style={{ color: '#C9A84C' }}>₹349/visit</strong>.
           </p>
 
           <div style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap' }}>

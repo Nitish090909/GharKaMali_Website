@@ -154,8 +154,8 @@ function PoliciesTab() {
     <>
       <Section title="1. Refund & Cancellation Policy">
         <BulletList items={[
-          'Service bookings may be cancelled free of charge up to 24 hours before the scheduled visit.',
-          'Cancellations made within 24 hours may attract a cancellation fee.',
+          'Service bookings can be cancelled free of charge any time before the gardener starts travelling to you.',
+          'GharKaMali does not charge a cancellation fee.',
           'If GharKaMali cancels a booking, customers may choose a full refund or free rescheduling.',
           'Refunds for eligible orders are processed to the original payment method within 5–7 business days.',
           'Banks/payment partners may take an additional 2–7 business days to credit the amount.',

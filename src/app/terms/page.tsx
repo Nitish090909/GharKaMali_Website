@@ -117,7 +117,7 @@ export default function TermsPage() {
               </Section>
 
               <Section num="4" title="Cancellation & Refund Policy">
-                <Bullet>Cancellation allowed up to 12 hours before service</Bullet>
+                <Bullet>Cancellation is free any time before the gardener starts travelling to you; there is no cancellation fee</Bullet>
                 <Bullet>Refunds processed within 5–7 working days</Bullet>
                 <Bullet>No refund for completed services</Bullet>
               </Section>
@@ -246,7 +246,7 @@ export default function TermsPage() {
               </Section>
 
               <Section num="4" title="Penalties">
-                <Bullet>Late arrival or unjustified cancellation → penalty deduction</Bullet>
+                <Bullet>Late arrival, no-show or unjustified cancellation → warning; repeated cases pause job offers or lead to suspension (no money is deducted)</Bullet>
                 <Bullet>Misbehavior with customer or team → suspension</Bullet>
                 <Bullet>Fraud or data misuse → immediate termination</Bullet>
               </Section>

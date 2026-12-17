@@ -4,7 +4,7 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { useCart } from '@/store/cart';
-import { getShopProducts } from '@/lib/api';
+import { getShopProduct, getShopProducts } from '@/lib/api';
 import toast from 'react-hot-toast';
 import ProductCard from '@/components/ProductCard';
 
@@ -65,14 +65,16 @@ export default function ProductClient({ slug, initialProduct }: Props) {
 
     setLoading(true);
     getShopProducts({ limit: 100 })
-      .then((all: any) => {
+      .then(async (all: any) => {
         const list: any[] = Array.isArray(all) ? all : [];
-        const found = list.find(
+        let found = list.find(
           (p: any) =>
             String(p.id)   === slug ||
             String(p._id)  === slug ||
             String(p.slug) === slug
         );
+        // Not among the newest 100: links by id (banners) still have to open it.
+        if (!found && /^\d+$/.test(slug)) found = await getShopProduct(slug);
         setProduct(found ?? null);
         if (found) {
           setRelated(

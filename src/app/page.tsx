@@ -15,9 +15,10 @@ import Footer from '@/components/Footer';
 import PageLoader from '@/components/PageLoader';
 import ImageFadeSlider from '@/components/ImageFadeSlider';
 import PriveHomeSection from '@/components/prive/PriveHomeSection';
-import { getPlans, getBlogs, getTaglines, getShopProducts, getPublicReviews } from '@/lib/api';
+import { getPlans, getBlogs, getTaglines, getBanners, getShopProducts, getPublicReviews } from '@/lib/api';
 import { planSlug } from '@/lib/slug';
 import { SHOP_ENABLED } from '@/lib/features';
+import { Banner, bannerCta } from '@/lib/bannerLink';
 import { cleanPlanDescription, planCoverageText, getPlanPrice, priceSuffix, pricePrefix, planHref, planButtonText } from '@/lib/planHelpers';
 import dynamic from 'next/dynamic';
 import SmoothScrollProvider from '@/components/SmoothScrollProvider';
@@ -560,21 +561,30 @@ const HOW_STEPS = [
 const WA_URL = 'https://wa.me/919643701701?text=Hi%20GharKaMali!%20I%20want%20to%20book%20a%20gardener%20visit%20for%20my%20home.';
 
 /* ── HERO SLIDESHOW ── */
-const HeroSlideshow = () => {
-  const images = ['/bg-1.jpg', '/bg-2.jpg', '/bg-3.webp'];
-  const [idx, setIdx] = useState(0);
+const DEFAULT_HERO = ['/bg-1.jpg', '/bg-2.jpg', '/bg-3.webp'];
+// `banners` come from the admin panel and replace the stock photos; null while
+// they load. The page owns the slide, because the hero button follows it.
+const HeroSlideshow = ({ banners, idx, setIdx, held }: { banners: Banner[] | null; idx: number; setIdx: (i: number) => void; held: boolean }) => {
+  const images = banners && !banners.length ? DEFAULT_HERO : [];
+  const count = banners?.length || images.length;
   const boxRef = useRef<HTMLDivElement>(null);
   const inView = useInView(boxRef);
 
   useEffect(() => {
-    if (!inView) return;
-    const it = setInterval(() => setIdx(i => (i + 1) % images.length), 5000);
-    return () => clearInterval(it);
-  }, [images.length, inView]);
+    if (!inView || held || count < 2) return;
+    const t = setTimeout(() => setIdx((idx + 1) % count), 5000);
+    return () => clearTimeout(t);
+  }, [idx, setIdx, count, inView, held]);
 
   return (
     <>
-      <div ref={boxRef} data-story="hero-media" style={{ position: 'absolute', inset: '-6% 0 -12%', zIndex: 0, overflow: 'hidden', background: '#000' }}>
+      <div ref={boxRef} data-story="hero-media" style={{ position: 'absolute', inset: banners?.length ? 0 : '-6% 0 -12%', zIndex: 0, overflow: 'hidden', background: banners?.length ? 'var(--ink)' : '#000' }}>
+        {banners?.map((b, i) => (
+          <picture key={b.id} className="hero-banner" style={{ opacity: i === idx ? 0.7 : 0 }}>
+            <source media="(max-aspect-ratio: 1/1)" srcSet={b.mobile_image_url || b.web_image_url || b.image_url} />
+            <img src={b.web_image_url || b.image_url} alt="" loading={i ? 'lazy' : undefined} />
+          </picture>
+        ))}
         {images.map((img, i) => (
           <div
             key={i}
@@ -673,6 +683,10 @@ export default function HomePage() {
   const { data: blogsRaw } = useQuery({ queryKey: ['blogs-home'], queryFn: () => getBlogs({ limit: 4 }) });
   const { data: shopRaw } = useQuery({ queryKey: ['shop-preview'], queryFn: () => getShopProducts({ limit: 12 }) });
   const { data: taglinesRaw } = useQuery({ queryKey: ['taglines'], queryFn: getTaglines });
+  const { data: bannersRaw, isPending: bannersPending } = useQuery({ queryKey: ['banners'], queryFn: getBanners });
+  const banners: Banner[] | null = bannersPending ? null : Array.isArray(bannersRaw) ? bannersRaw : [];
+  const [slide, setSlide] = useState(0);
+  const [ctaHeld, setCtaHeld] = useState(false); // the slide waits while someone is on the buttons
   const { data: zonesRaw } = useQuery({ queryKey: ['zones'], queryFn: () => fetch('https://gkm.gobt.in/api/zones').then(r => r.json()).then(j => j.data ?? j) });
   const { data: reviewsRaw } = useQuery({ queryKey: ['public-reviews'], queryFn: () => getPublicReviews({ limit: 12 }) });
 
@@ -736,6 +750,10 @@ export default function HomePage() {
     return () => obs.disconnect();
   }, []);
 
+  const bookLabel = maliVisitLabel(userZone);
+  const cta = bannerCta(banners?.[slide], bookLabel) ?? { href: '/book', label: bookLabel };
+
+  const ctaTarget = cta.href.startsWith('https://') ? { target: '_blank', rel: 'noopener noreferrer' } : {};
 
   return (
     <SmoothScrollProvider>
@@ -744,7 +762,7 @@ export default function HomePage() {
 
       {/* ═══ HERO ═══ */}
       <section className="section hero fx-hero" id="hero" data-story="hero" style={{ position: 'relative', overflow: 'hidden', background: 'var(--ink)' }}>
-        <HeroSlideshow />
+        <HeroSlideshow banners={banners} idx={slide} setIdx={setSlide} held={ctaHeld} />
 
         <div className="container" style={{ position: 'relative', zIndex: 5 }}>
           <div className="hero-split-layout">
@@ -793,9 +811,9 @@ export default function HomePage() {
                 Professional plant care services across Noida, Greater Noida, Greater Noida West, and Ghaziabad. We take care of watering, pruning, pest checks, and plant health—so your plants always stay green.
               </p>
 
-              <div className="hero-cta-row" style={{ display: 'flex', gap: 14, justifyContent: 'flex-start', flexWrap: 'wrap', position: 'relative' }}>
-                <Link href="/book" className="btn btn-primary btn-md btn-3d-plant" style={{ position: 'relative', overflow: 'visible', padding: '11px 24px' }}>
-                  {maliVisitLabel(userZone)} <IcArrow />
+              <div className="hero-cta-row" onMouseEnter={() => setCtaHeld(true)} onMouseLeave={() => setCtaHeld(false)} onFocus={() => setCtaHeld(true)} onBlur={() => setCtaHeld(false)} style={{ display: 'flex', gap: 14, justifyContent: 'flex-start', flexWrap: 'wrap', position: 'relative' }}>
+                <Link href={cta.href} {...ctaTarget} className="btn btn-primary btn-md btn-3d-plant" style={{ position: 'relative', overflow: 'visible', padding: '11px 24px' }}>
+                  {cta.label} <IcArrow />
                 </Link>
                 <a
                   href="#subscription-experience"
@@ -806,6 +824,14 @@ export default function HomePage() {
                   <IcLeaf /> Check Our Services
                 </a>
               </div>
+
+              {banners && banners.length > 1 && (
+                <div className="hero-dots">
+                  {banners.map((b, i) => (
+                    <button key={b.id} type="button" aria-label={`Show slide ${i + 1} of ${banners.length}`} aria-current={i === slide} onClick={() => setSlide(i)}><i /></button>
+                  ))}
+                </div>
+              )}
 
               {/* Value Add */}
               <div style={{ display: 'flex', gap: 20, marginTop: 24, flexWrap: 'wrap' }}>

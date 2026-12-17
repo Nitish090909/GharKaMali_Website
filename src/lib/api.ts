@@ -818,6 +818,9 @@ export const getAvailableCoupons = (scope?: CouponScope, subtotal?: number) =>
   })}`);
 export const getTaglines = () => req('/taglines', { auth: false });
 
+// ─── BANNERS (homepage hero backgrounds, managed in the admin panel) ──────────
+export const getBanners = () => req('/banners?platform=website', { auth: false });
+
 // ─── REVIEWS (public) ─────────────────────────────────────────────────────────
 export const getPublicReviews = (p?: any) => req(`/reviews${qs(p)}`, { auth: false });
 export const submitReview = (bookingId: number, rating: number, comment?: string, geofence_id?: number) =>

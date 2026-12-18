@@ -1,10 +1,11 @@
-﻿import type { Metadata } from 'next';
+import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Plantopedia — Plant Encyclopedia & Care Guide | GharKaMali',
-  description: 'Explore our complete plant encyclopedia. Learn how to grow, water, and care for hundreds of indoor and outdoor plants. Free guides by GharKaMali botanists.',
+  title: 'AI Plant Doctor — Scan a Leaf to Find Plant Disease | GharKaMali',
+  description: 'Take a photo of a sick leaf and our AI identifies the plant disease — leaf spot, blight, powdery mildew, rust, viruses, pests — with organic and chemical treatment advice.',
   keywords: [
-    'plant encyclopedia india', 'plant care guide', 'plantopedia', 'how to grow plants',
+    'plant disease detection', 'leaf disease scanner', 'plant doctor app india', 'tomato leaf disease',
+    'powdery mildew treatment', 'leaf spot treatment', 'plant care guide', 'plantopedia',
     'indoor plant guide', 'outdoor plant care', 'plant watering guide', 'plant sunlight needs',
     'best indoor plants india', 'flowering plants care', 'succulent care guide',
     'monstera care', 'money plant care', 'snake plant guide', 'aloe vera care',

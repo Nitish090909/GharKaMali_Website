@@ -570,7 +570,32 @@ export const cancelRazorpayPayment = (b: { razorpay_order_id: string }) =>
 export const identifyPlant = (form: FormData) =>
   req('/plants/identify', { method: 'POST', body: form });
 
-export const getPlantHistory = () => req('/plants/history');
+export const getPlantHistory = (type?: 'identify' | 'diagnose') => req(`/plants/history${type ? `?type=${type}` : ''}`);
+
+// Leaf disease scanner — on-server ML model (see backend ml/README.md)
+export type DiagnoseCrop = { key: string; name: string; local: string };
+export type DiagnosisResult = {
+  id?: number;
+  image_url?: string;
+  status: 'diagnosed' | 'symptom' | 'uncertain' | 'not_a_leaf';
+  is_healthy?: boolean;
+  crop?: DiagnoseCrop | null;
+  disease?: string | null;
+  group?: string;
+  title?: string;
+  type?: string;
+  description?: string;
+  symptoms?: string;
+  note?: string | null;
+  message?: string;
+  treatment?: { organic: string[]; chemical: string[] };
+  prevention?: string[];
+  confidence: number;
+  top?: { label: string; crop: string; disease: string; confidence: number }[];
+};
+export const getDiagnoseCrops = (): Promise<DiagnoseCrop[]> => req('/plants/crops', { auth: false });
+export const diagnosePlant = (form: FormData): Promise<DiagnosisResult> =>
+  req('/plants/diagnose', { method: 'POST', body: form, timeout: 60000 });
 
 // ─── BLOGS ────────────────────────────────────────────────────────────────────
 export const getBlogs = (p?: any) => req(`/blogs${qs(p)}`, { auth: false });
